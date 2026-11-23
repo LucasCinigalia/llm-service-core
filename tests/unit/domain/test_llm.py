@@ -1,7 +1,15 @@
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from app.domain.llm import ChatRequest, ChatResponse, Message, Role, StopReason, Usage
+from app.domain.llm import (
+    ChatRequest,
+    ChatResponse,
+    Message,
+    OutputSchema,
+    Role,
+    StopReason,
+    Usage,
+)
 
 
 def user(content: str) -> Message:
@@ -85,3 +93,38 @@ def test_chat_response_round_trips_through_json() -> None:
     )
 
     assert restored == response
+
+
+# --- Saída estruturada -----------------------------------------------------------------------
+
+
+class Ticket(BaseModel):
+    category: str
+    priority: int
+
+
+def test_output_schema_is_built_from_a_pydantic_model() -> None:
+    schema = OutputSchema.from_model(Ticket)
+
+    assert schema.name == "Ticket"
+    assert schema.as_dict()["properties"].keys() == {"category", "priority"}
+
+
+def test_output_schema_is_deterministic_so_requests_stay_hashable() -> None:
+    first = ChatRequest(messages=(user("x"),), output_schema=OutputSchema.from_model(Ticket))
+    second = ChatRequest(messages=(user("x"),), output_schema=OutputSchema.from_model(Ticket))
+
+    assert first == second
+    assert hash(first) == hash(second)
+
+
+@pytest.mark.parametrize("name", ["", "has space", "x" * 65, "acentuação"])
+def test_output_schema_rejects_invalid_names(name: str) -> None:
+    with pytest.raises(ValidationError, match="name"):
+        OutputSchema(name=name, json_schema="{}")
+
+
+@pytest.mark.parametrize("json_schema", ["not json", "[1, 2]", '"text"'])
+def test_output_schema_requires_a_json_object(json_schema: str) -> None:
+    with pytest.raises(ValidationError):
+        OutputSchema(name="X", json_schema=json_schema)

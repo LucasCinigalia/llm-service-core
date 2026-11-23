@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from app.core.errors import (
     AppError,
@@ -14,9 +15,17 @@ from app.core.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.domain.llm import ChatRequest, Message, Role, StopReason, StreamCompleted, TextDelta
+from app.domain.llm import (
+    ChatRequest,
+    Message,
+    OutputSchema,
+    Role,
+    StopReason,
+    StreamCompleted,
+    TextDelta,
+)
 from app.domain.ports import LLMProvider
-from app.infra.llm.openai_provider import OpenAIProvider
+from app.infra.llm.openai_provider import OpenAIProvider, _to_strict_schema
 from http_mock import (
     Handler,
     Recorder,
@@ -338,3 +347,52 @@ async def test_stream_errors_before_first_event_are_translated(
 
     with pytest.raises(LLMRateLimitError):
         _ = [event async for event in provider.stream(make_request())]
+
+
+# --- Saída estruturada -----------------------------------------------------------------------
+
+
+class Line(BaseModel):
+    description: str
+    amount: float
+
+
+class Invoice(BaseModel):
+    number: str
+    lines: list[Line]
+    notes: str | None = None
+
+
+async def test_sends_output_schema_as_strict_response_format(
+    provider_factory: ProviderFactory,
+) -> None:
+    provider, recorder = provider_factory(ok())
+
+    await provider.chat(make_request(output_schema=OutputSchema.from_model(Invoice)))
+
+    response_format = recorder.last_body["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["name"] == "Invoice"
+    assert response_format["json_schema"]["strict"] is True
+
+
+def test_strict_schema_requires_every_field_and_forbids_extras() -> None:
+    schema = _to_strict_schema(Invoice.model_json_schema())
+
+    # Campo opcional continua opcional pelo TIPO (aceita null), mas passa a ser "required".
+    assert schema["required"] == ["number", "lines", "notes"]
+    assert schema["additionalProperties"] is False
+    assert "default" not in schema["properties"]["notes"]
+    nested = schema["$defs"]["Line"]
+    assert nested["required"] == ["description", "amount"]
+    assert nested["additionalProperties"] is False
+
+
+async def test_stream_also_sends_response_format(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(stream_of('{"x": 1}'))
+
+    _ = [
+        e async for e in provider.stream(make_request(output_schema=OutputSchema.from_model(Line)))
+    ]
+
+    assert recorder.last_body["response_format"]["json_schema"]["name"] == "Line"

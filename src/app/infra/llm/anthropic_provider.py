@@ -12,10 +12,12 @@ from collections.abc import AsyncGenerator
 
 import anthropic
 import httpx2
+from anthropic import Omit
 from anthropic.types.beta import (
     BetaAssistantMessageParam,
     BetaMessage,
     BetaMessageParam,
+    BetaOutputConfigParam,
     BetaUserMessageParam,
 )
 
@@ -94,7 +96,7 @@ class AnthropicProvider:
                 messages=[_to_message_param(m.role, m.content) for m in request.messages],
                 betas=[REFUSAL_FALLBACK_BETA] if self._refusal_fallback else anthropic.omit,
                 fallbacks="default" if self._refusal_fallback else anthropic.omit,
-                output_config={"effort": self._effort} if self._effort else anthropic.omit,
+                output_config=self._output_config(request),
             )
         except anthropic.APIError as exc:
             raise _translate_error(exc) from exc
@@ -113,7 +115,7 @@ class AnthropicProvider:
                 messages=[_to_message_param(m.role, m.content) for m in request.messages],
                 betas=[REFUSAL_FALLBACK_BETA] if self._refusal_fallback else anthropic.omit,
                 fallbacks="default" if self._refusal_fallback else anthropic.omit,
-                output_config={"effort": self._effort} if self._effort else anthropic.omit,
+                output_config=self._output_config(request),
             ) as stream:
                 async for text in stream.text_stream:
                     if text:
@@ -123,6 +125,21 @@ class AnthropicProvider:
             raise _translate_error(exc) from exc
 
         yield StreamCompleted(response=self._to_domain(message))
+
+    def _output_config(self, request: ChatRequest) -> BetaOutputConfigParam | Omit:
+        """Junta effort e formato de saída num único ``output_config`` (ou omite o campo)."""
+        config: BetaOutputConfigParam = {}
+        if self._effort:
+            config["effort"] = self._effort
+        if request.output_schema is not None:
+            # transform_schema adapta o JSON Schema às regras da API: adiciona
+            # additionalProperties=false e move restrições não suportadas (minLength, minimum...)
+            # para a `description` — o modelo ainda as vê, e o Pydantic as valida do nosso lado.
+            config["format"] = {
+                "type": "json_schema",
+                "schema": anthropic.transform_schema(request.output_schema.as_dict()),
+            }
+        return config or anthropic.omit
 
     def _validate(self, request: ChatRequest) -> int:
         """Validações comuns a ``chat`` e ``stream``; devolve o ``max_tokens`` a enviar."""

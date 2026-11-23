@@ -59,3 +59,15 @@ LLM__OPENAI_BASE_URL=http://localhost:11434/v1   # opcional, ex.: Ollama
 curl -N localhost:8000/v1/chat/stream -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Explique streaming."}]}'
 ```
+
+## Saída estruturada
+
+Em vez de texto livre, peça ao LLM um objeto Pydantic já validado:
+
+```python
+result = await StructuredOutputService(chat_service, settings.llm).generate(request, SupportTicket)
+result.output.category  # tipo SupportTicket
+```
+
+Exemplo completo: [`docs/examples/structured_output.py`](docs/examples/structured_output.py)
+(`uv run python docs/examples/structured_output.py`).

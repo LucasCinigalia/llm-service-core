@@ -41,6 +41,8 @@ class LLMSettings(BaseModel):
     max_output_tokens: int = Field(default=16000, ge=1, le=32000)
     # Retentativas feitas pelo próprio SDK (falhas transitórias). Resiliência completa: commit 15.
     max_retries: int = Field(default=2, ge=0, le=10)
+    # Saída estruturada: tentativas no total (1 = sem correção; 2 = uma tentativa de correção).
+    structured_output_max_attempts: int = Field(default=2, ge=1, le=5)
 
     # Haiku: o modelo mais rápido e barato da Anthropic, ótimo para estudar e para volume.
     # Troque por "claude-sonnet-5-5" ou "claude-opus-5-5" quando precisar de mais capacidade.

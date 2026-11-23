@@ -6,10 +6,11 @@ Assim testamos o adapter *e* a integração com o SDK de verdade — só a rede 
 """
 
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pytest
+from pydantic import BaseModel, Field
 
 from app.core.errors import (
     AppError,
@@ -20,7 +21,15 @@ from app.core.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.domain.llm import ChatRequest, Message, Role, StopReason, StreamCompleted, TextDelta
+from app.domain.llm import (
+    ChatRequest,
+    Message,
+    OutputSchema,
+    Role,
+    StopReason,
+    StreamCompleted,
+    TextDelta,
+)
 from app.domain.ports import LLMProvider
 from app.infra.llm.anthropic_provider import REFUSAL_FALLBACK_BETA, AnthropicProvider
 from http_mock import Handler, Recorder, raise_connection_error, raise_timeout, sse_response
@@ -428,3 +437,38 @@ async def test_mid_stream_error_is_translated_by_its_body_type(
 
     assert received == ["Olá"]
     assert exc_info.value.retryable is True
+
+
+# --- Saída estruturada -----------------------------------------------------------------------
+
+
+class Ticket(BaseModel):
+    category: Literal["billing", "bug"]
+    summary: str = Field(max_length=200)
+    notes: str | None = None
+
+
+async def test_sends_output_schema_as_output_config_format(
+    provider_factory: ProviderFactory,
+) -> None:
+    provider, recorder = provider_factory(ok())
+
+    await provider.chat(make_request(output_schema=OutputSchema.from_model(Ticket)))
+
+    output_format = recorder.last_body["output_config"]["format"]
+    schema = output_format["schema"]
+    assert output_format["type"] == "json_schema"
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["category"]["enum"] == ["billing", "bug"]
+    # A API não aceita maxLength: o SDK move a regra para a descrição (dica para o modelo).
+    assert "maxLength" not in schema["properties"]["summary"]
+    assert "200" in schema["properties"]["summary"]["description"]
+
+
+async def test_combines_output_schema_with_effort(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(ok(), effort="low")
+
+    await provider.chat(make_request(output_schema=OutputSchema.from_model(Ticket)))
+
+    assert recorder.last_body["output_config"]["effort"] == "low"
+    assert "format" in recorder.last_body["output_config"]

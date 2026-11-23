@@ -1,13 +1,16 @@
 import asyncio
 import time
+from typing import Literal
 
 import pytest
+from pydantic import BaseModel, Field
 
 from app.core.errors import ExternalServiceError
 from app.domain.llm import (
     ChatRequest,
     ChatResponse,
     Message,
+    OutputSchema,
     Role,
     StopReason,
     StreamCompleted,
@@ -196,3 +199,31 @@ async def test_completed_streams_are_not_counted_as_aborted() -> None:
     await collect(provider, make_request())
 
     assert provider.aborted_streams == 0
+
+
+# --- Saída estruturada -----------------------------------------------------------------------
+
+
+class Address(BaseModel):
+    city: str
+    zip_code: str = Field(min_length=8)
+
+
+class Customer(BaseModel):
+    name: str
+    tier: Literal["free", "pro"]
+    age: int = Field(ge=18)
+    tags: list[str]
+    address: Address
+    nickname: str | None = None
+
+
+async def test_generates_schema_valid_json_when_nothing_is_scripted() -> None:
+    request = make_request(output_schema=OutputSchema.from_model(Customer))
+
+    response = await FakeLLMProvider().chat(request)
+
+    customer = Customer.model_validate_json(response.content)  # não levanta
+    assert customer.tier == "free"
+    assert customer.age == 18
+    assert len(customer.address.zip_code) >= 8

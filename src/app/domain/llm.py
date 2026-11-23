@@ -4,10 +4,11 @@ São a "língua comum" da aplicação: cada adapter (Anthropic, OpenAI, fake) tr
 para o formato do seu SDK e traduz a resposta de volta. O resto do código nunca vê tipos de SDK.
 """
 
+import json
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class DomainModel(BaseModel):
@@ -28,6 +29,36 @@ class Message(DomainModel):
     content: str = Field(min_length=1)
 
 
+class OutputSchema(DomainModel):
+    """O formato que a resposta deve seguir (saída estruturada), como JSON Schema neutro.
+
+    Cada adapter converte este schema para o "dialeto" do seu provedor. O schema é guardado como
+    texto JSON (e não como ``dict``) para o ``ChatRequest`` continuar imutável e *hashable*.
+    """
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    json_schema: str
+
+    @field_validator("json_schema")
+    @classmethod
+    def _must_be_a_json_object(cls, value: str) -> str:
+        if not isinstance(json.loads(value), dict):
+            msg = "json_schema must be a JSON object"
+            raise ValueError(msg)
+        return value
+
+    @classmethod
+    def from_model(cls, model: type[BaseModel]) -> Self:
+        # sort_keys: o mesmo modelo gera sempre o mesmo texto (igualdade, hash e cache estáveis).
+        return cls(
+            name=model.__name__, json_schema=json.dumps(model.model_json_schema(), sort_keys=True)
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        schema: dict[str, Any] = json.loads(self.json_schema)
+        return schema
+
+
 class ChatRequest(DomainModel):
     """O que a aplicação quer do LLM. Campos ``None`` usam o padrão do provider/configuração."""
 
@@ -38,6 +69,8 @@ class ChatRequest(DomainModel):
     model: str | None = None
     max_output_tokens: int | None = Field(default=None, ge=1)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    # Quando definido, a resposta deve ser um JSON válido segundo este schema.
+    output_schema: OutputSchema | None = None
 
 
 class StopReason(StrEnum):

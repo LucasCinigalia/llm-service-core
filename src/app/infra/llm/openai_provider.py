@@ -12,9 +12,11 @@ Diferenças em relação à Anthropic que ficam contidas aqui:
 """
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
 import httpx2
 import openai
+from openai import Omit
 from openai.types import CompletionUsage
 from openai.types.chat import (
     ChatCompletion,
@@ -23,6 +25,7 @@ from openai.types.chat import (
     ChatCompletionSystemMessageParam,
     ChatCompletionUserMessageParam,
 )
+from openai.types.shared_params import ResponseFormatJSONSchema
 
 from app.core.config import OpenAIReasoningEffort
 from app.core.errors import (
@@ -97,6 +100,7 @@ class OpenAIProvider:
                     request.temperature if request.temperature is not None else openai.omit
                 ),
                 reasoning_effort=self._reasoning_effort or openai.omit,
+                response_format=_response_format(request),
             )
         except openai.APIError as exc:
             raise _translate_error(exc) from exc
@@ -122,6 +126,7 @@ class OpenAIProvider:
                     request.temperature if request.temperature is not None else openai.omit
                 ),
                 reasoning_effort=self._reasoning_effort or openai.omit,
+                response_format=_response_format(request),
                 stream=True,
                 # Sem isto a OpenAI não informa os tokens no streaming. Eles chegam num último
                 # chunk, sem `choices`.
@@ -206,6 +211,43 @@ class OpenAIProvider:
                 output_tokens=usage.completion_tokens if usage else 0,
             ),
         )
+
+
+def _response_format(request: ChatRequest) -> ResponseFormatJSONSchema | Omit:
+    if request.output_schema is None:
+        return openai.omit
+    return ResponseFormatJSONSchema(
+        type="json_schema",
+        json_schema={
+            "name": request.output_schema.name,
+            "schema": _to_strict_schema(request.output_schema.as_dict()),
+            # strict: a OpenAI restringe a geração para seguir o schema exatamente.
+            "strict": True,
+        },
+    )
+
+
+def _to_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Adapta um JSON Schema às regras do modo strict da OpenAI.
+
+    - todo objeto tem ``additionalProperties: false``;
+    - **todos** os campos ficam em ``required`` — um campo opcional é expresso por aceitar
+      ``null`` (o Pydantic já gera ``anyOf: [{...}, {"type": "null"}]`` para ``X | None``);
+    - ``default`` é removido (não é aceito no modo strict).
+    """
+    node = {key: value for key, value in schema.items() if key != "default"}
+    if isinstance(node.get("properties"), dict):
+        node["properties"] = {k: _to_strict_schema(v) for k, v in node["properties"].items()}
+        node["required"] = list(node["properties"])
+        node["additionalProperties"] = False
+    if isinstance(node.get("items"), dict):
+        node["items"] = _to_strict_schema(node["items"])
+    for key in ("anyOf", "allOf", "oneOf"):
+        if isinstance(node.get(key), list):
+            node[key] = [_to_strict_schema(option) for option in node[key]]
+    if isinstance(node.get("$defs"), dict):
+        node["$defs"] = {k: _to_strict_schema(v) for k, v in node["$defs"].items()}
+    return node
 
 
 def _to_messages(request: ChatRequest) -> list[ChatCompletionMessageParam]:

@@ -65,6 +65,12 @@ class LLMUnavailableError(LLMProviderError):
     retryable = True
 
 
+class StructuredOutputError(LLMProviderError):
+    """O modelo não produziu uma saída válida para o schema pedido (mesmo após tentar corrigir)."""
+
+    code = "llm_invalid_structured_output"
+
+
 class LLMRequestRejectedError(InvalidInputError):
     """O provedor recusou a requisição como inválida (ex.: conversa maior que o contexto)."""
 

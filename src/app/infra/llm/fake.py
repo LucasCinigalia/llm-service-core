@@ -16,10 +16,12 @@ No streaming, o texto é entregue palavra por palavra (``TextDelta``) e, por fim
 """
 
 import asyncio
+import json
 import re
 from collections import deque
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from app.domain.llm import (
     ChatRequest,
@@ -129,6 +131,10 @@ class FakeLLMProvider:
 
     @staticmethod
     def _echo(request: ChatRequest) -> str:
+        if request.output_schema is not None:
+            # Saída estruturada sem resposta programada: um JSON de exemplo que segue o schema.
+            schema = request.output_schema.as_dict()
+            return json.dumps(example_from_schema(schema, schema), ensure_ascii=False)
         return f"[fake] {request.messages[-1].content}"
 
     def _build_response(self, request: ChatRequest, content: str) -> ChatResponse:
@@ -155,3 +161,33 @@ class FakeLLMProvider:
 def _split_into_chunks(text: str) -> list[str]:
     """Divide em pedaços de "palavra + espaço" — a concatenação devolve o texto original."""
     return re.findall(r"\S+\s*|\s+", text)
+
+
+def example_from_schema(schema: dict[str, Any], root: dict[str, Any]) -> Any:
+    """Gera um valor de exemplo que satisfaz um JSON Schema simples (o que o Pydantic produz)."""
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        return example_from_schema(root["$defs"][name], root)
+    if "const" in schema:
+        return schema["const"]
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "anyOf" in schema:
+        options = [o for o in schema["anyOf"] if o.get("type") != "null"] or schema["anyOf"]
+        return example_from_schema(options[0], root)
+    match schema.get("type"):
+        case "object":
+            properties: dict[str, Any] = schema.get("properties", {})
+            return {key: example_from_schema(value, root) for key, value in properties.items()}
+        case "array":
+            return [example_from_schema(schema.get("items", {}), root)]
+        case "integer":
+            return int(schema.get("minimum", 0))
+        case "number":
+            return float(schema.get("minimum", 0))
+        case "boolean":
+            return False
+        case "null":
+            return None
+        case _:
+            return "fake" + "x" * max(0, int(schema.get("minLength", 0)) - 4)
