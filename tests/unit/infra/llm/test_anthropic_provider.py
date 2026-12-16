@@ -592,3 +592,16 @@ async def test_rebuilds_turns_that_came_from_another_provider(
         {"type": "tool_use", "id": "call_9", "name": "get_weather", "input": {"city": "Rio"}}
     ]
     assert tool_turn["content"][0]["is_error"] is True
+
+
+async def test_rate_limit_errors_carry_retry_after(provider_factory: ProviderFactory) -> None:
+    provider, _ = provider_factory(
+        lambda _r: httpx2.Response(
+            429, json=error_json("rate_limit_error"), headers={"retry-after": "7"}
+        )
+    )
+
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        await provider.chat(make_request())
+
+    assert exc_info.value.retry_after_seconds == 7.0

@@ -496,3 +496,14 @@ async def test_streaming_with_tools_is_rejected_before_any_request(
         _ = [event async for event in provider.stream(make_request(tools=(WEATHER_TOOL,)))]
 
     assert recorder.requests == []
+
+
+async def test_rate_limit_errors_carry_retry_after(provider_factory: ProviderFactory) -> None:
+    provider, _ = provider_factory(
+        json_response(429, error_json("rate_limit_exceeded"), **{"retry-after-ms": "1500"})
+    )
+
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        await provider.chat(make_request())
+
+    assert exc_info.value.retry_after_seconds == 1.5

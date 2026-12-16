@@ -52,6 +52,7 @@ from app.domain.llm import (
     ToolSpec,
     Usage,
 )
+from app.infra.llm.http_headers import parse_retry_after
 
 logger = get_logger(__name__)
 
@@ -274,6 +275,11 @@ def _translate_error(exc: anthropic.APIError) -> AppError:
         provider_message=exc.message,
     )
     details = {"provider": "anthropic", "provider_request_id": provider_request_id}
+    retry_after = (
+        parse_retry_after(exc.response.headers)
+        if isinstance(exc, anthropic.APIStatusError)
+        else None
+    )
 
     error: AppError
     if status_code == 200:
@@ -287,9 +293,17 @@ def _translate_error(exc: anthropic.APIError) -> AppError:
         case anthropic.APIConnectionError():
             error = LLMUnavailableError("Could not reach the LLM provider.", details=details)
         case anthropic.RateLimitError():
-            error = LLMRateLimitError("The LLM provider is rate limiting us.", details=details)
+            error = LLMRateLimitError(
+                "The LLM provider is rate limiting us.",
+                details=details,
+                retry_after_seconds=retry_after,
+            )
         case anthropic.InternalServerError():  # 500, 503, 504 e 529 (overloaded)
-            error = LLMUnavailableError("The LLM provider is unavailable.", details=details)
+            error = LLMUnavailableError(
+                "The LLM provider is unavailable.",
+                details=details,
+                retry_after_seconds=retry_after,
+            )
         case (
             anthropic.AuthenticationError()
             | anthropic.PermissionDeniedError()

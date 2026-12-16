@@ -63,6 +63,8 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 14a. feat(infra): tools no domínio e nos 3 providers (reenvio intacto do turno) + contrato
   - [x] 14b. feat(services): registro de tools a partir de funções + loop de execução
 - [ ] 15. feat: resiliência — retry com backoff, timeout e fallback entre providers
+  - [x] 15a. feat(infra): `RetryingLLMProvider` (backoff exponencial + jitter, Retry-After; retry do SDK desligado)
+  - [ ] 15b. feat(infra): `FallbackLLMProvider` entre providers
 - [ ] 16. feat: uso de tokens e custo por request
 - [ ] 17. feat: prompts versionados como arquivos
 - [ ] 18. feat(infra): cache de respostas com Redis

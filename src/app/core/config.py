@@ -39,8 +39,12 @@ class LLMSettings(BaseModel):
     # Padrão generoso: em modelos com raciocínio (thinking), os tokens de raciocínio também contam
     # no limite. Um valor baixo corta a resposta antes do texto final.
     max_output_tokens: int = Field(default=16000, ge=1, le=32000)
-    # Retentativas feitas pelo próprio SDK (falhas transitórias). Resiliência completa: commit 15.
-    max_retries: int = Field(default=2, ge=0, le=10)
+    # Retry: quem tenta de novo é a NOSSA camada (RetryingLLMProvider), com logs e backoff
+    # configurável. O retry interno do SDK fica desligado (0) para não multiplicar tentativas.
+    sdk_max_retries: int = Field(default=0, ge=0, le=10)
+    retry_max_attempts: int = Field(default=3, ge=1, le=10)  # 1 = sem retry
+    retry_initial_delay_seconds: float = Field(default=1.0, gt=0, le=60)
+    retry_max_delay_seconds: float = Field(default=20.0, gt=0, le=300)
     # Saída estruturada: tentativas no total (1 = sem correção; 2 = uma tentativa de correção).
     structured_output_max_attempts: int = Field(default=2, ge=1, le=5)
     # Tool calling: rodadas modelo → ferramentas → modelo antes de desistir, e tempo por ferramenta.

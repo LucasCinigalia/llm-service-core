@@ -12,13 +12,21 @@ class AppError(Exception):
     """Erro base. Toda exceção esperada da aplicação deve herdar desta classe."""
 
     code: str = "internal_error"
-    # Tentar de novo pode dar certo? (falha transitória). Usado pelo retry do commit 15.
+    # Tentar de novo pode dar certo? (falha transitória). Usado pelo RetryingLLMProvider.
     retryable: bool = False
 
-    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: dict[str, Any] | None = None,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.details = details or {}
+        # Quanto esperar antes de tentar de novo, quando a dependência informa (header Retry-After).
+        self.retry_after_seconds = retry_after_seconds
 
 
 class NotFoundError(AppError):

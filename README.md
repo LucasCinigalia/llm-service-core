@@ -81,6 +81,7 @@ modelo → ferramentas → modelo até a resposta final:
 async def get_order_status(order_id: str) -> str:
     """Consulta o status de entrega de um pedido pelo código."""
 
+
 registry = ToolRegistry([Tool.from_function(get_order_status)])
 result = await ToolCallingService(chat_service, settings.llm).run(request, registry)
 ```

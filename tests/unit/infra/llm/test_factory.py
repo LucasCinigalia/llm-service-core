@@ -3,19 +3,33 @@ from pydantic import SecretStr
 
 from app.core.config import LLMSettings
 from app.infra.llm.anthropic_provider import AnthropicProvider
-from app.infra.llm.factory import ProviderNotAvailableError, build_llm_provider
+from app.infra.llm.factory import (
+    ProviderNotAvailableError,
+    build_base_provider,
+    build_llm_provider,
+)
 from app.infra.llm.fake import FakeLLMProvider
 from app.infra.llm.openai_provider import OpenAIProvider
+from app.infra.llm.retrying import RetryingLLMProvider
 
 
-def test_builds_fake_provider_by_default() -> None:
-    assert isinstance(build_llm_provider(LLMSettings()), FakeLLMProvider)
+def test_builds_fake_provider_by_default_wrapped_in_retry() -> None:
+    provider = build_llm_provider(LLMSettings())
+
+    assert isinstance(provider, RetryingLLMProvider)
+    assert isinstance(provider.inner, FakeLLMProvider)
+
+
+def test_retry_can_be_disabled() -> None:
+    provider = build_llm_provider(LLMSettings(retry_max_attempts=1))
+
+    assert isinstance(provider, FakeLLMProvider)
 
 
 async def test_builds_anthropic_provider_when_configured() -> None:
     settings = LLMSettings(default_provider="anthropic", anthropic_api_key=SecretStr("sk-ant"))
 
-    provider = build_llm_provider(settings)
+    provider = build_base_provider("anthropic", settings)
 
     assert isinstance(provider, AnthropicProvider)
     await provider.aclose()
@@ -26,7 +40,7 @@ async def test_builds_openai_provider_when_configured() -> None:
         default_provider="openai", openai_api_key=SecretStr("sk"), openai_model="gpt-test"
     )
 
-    provider = build_llm_provider(settings)
+    provider = build_base_provider("openai", settings)
 
     assert isinstance(provider, OpenAIProvider)
     await provider.aclose()

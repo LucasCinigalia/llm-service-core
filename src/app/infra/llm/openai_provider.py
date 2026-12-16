@@ -54,6 +54,7 @@ from app.domain.llm import (
     ToolSpec,
     Usage,
 )
+from app.infra.llm.http_headers import parse_retry_after
 
 logger = get_logger(__name__)
 
@@ -338,6 +339,9 @@ def _translate_error(exc: openai.APIError) -> AppError:
         provider_message=exc.message,
     )
     details = {"provider": "openai", "provider_request_id": provider_request_id}
+    retry_after = (
+        parse_retry_after(exc.response.headers) if isinstance(exc, openai.APIStatusError) else None
+    )
 
     error: AppError
     match exc:
@@ -346,9 +350,17 @@ def _translate_error(exc: openai.APIError) -> AppError:
         case openai.APIConnectionError():
             error = LLMUnavailableError("Could not reach the LLM provider.", details=details)
         case openai.RateLimitError():
-            error = LLMRateLimitError("The LLM provider is rate limiting us.", details=details)
+            error = LLMRateLimitError(
+                "The LLM provider is rate limiting us.",
+                details=details,
+                retry_after_seconds=retry_after,
+            )
         case openai.InternalServerError():
-            error = LLMUnavailableError("The LLM provider is unavailable.", details=details)
+            error = LLMUnavailableError(
+                "The LLM provider is unavailable.",
+                details=details,
+                retry_after_seconds=retry_after,
+            )
         case openai.AuthenticationError() | openai.PermissionDeniedError() | openai.NotFoundError():
             error = LLMConfigurationError("The LLM provider is misconfigured.", details=details)
         case openai.BadRequestError() | openai.UnprocessableEntityError():
