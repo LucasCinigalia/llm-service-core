@@ -84,3 +84,9 @@ class LLMConfigurationError(AppError):
     """
 
     code = "llm_configuration_error"
+
+
+class ToolLoopLimitError(AppError):
+    """O modelo continuou pedindo ferramentas além do limite de iterações configurado."""
+
+    code = "tool_loop_limit_exceeded"

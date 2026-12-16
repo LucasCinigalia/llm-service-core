@@ -26,10 +26,9 @@ from app.core.errors import StructuredOutputError
 from app.core.logging import get_logger
 from app.domain.llm import ChatRequest, ChatResponse, Message, OutputSchema, Role, StopReason
 from app.services.chat import ChatService
+from app.services.validation import summarize_validation_error
 
 logger = get_logger(__name__)
-
-MAX_REPORTED_ERRORS = 10
 
 REPAIR_PROMPT = (
     "Your previous response did not match the required JSON schema.\n"
@@ -65,7 +64,7 @@ class StructuredOutputService:
             try:
                 output = output_type.model_validate_json(response.content)
             except ValidationError as exc:
-                errors = _summarize(exc)
+                errors = summarize_validation_error(exc)
                 log.warning("structured_output_invalid", attempt=attempt, error_count=len(errors))
                 if attempt == self._max_attempts:
                     msg = "The LLM did not produce output matching the schema."
@@ -98,14 +97,6 @@ def _ensure_complete(response: ChatResponse, schema: OutputSchema, attempt: int)
                 "stop_reason": response.stop_reason.value,
             },
         )
-
-
-def _summarize(exc: ValidationError) -> list[dict[str, str]]:
-    # include_input=False: nunca devolver/logar o conteúdo gerado, só ONDE e O QUE falhou.
-    return [
-        {"loc": ".".join(str(part) for part in error["loc"]) or "$", "msg": error["msg"]}
-        for error in exc.errors(include_input=False)[:MAX_REPORTED_ERRORS]
-    ]
 
 
 def _with_repair_turn(

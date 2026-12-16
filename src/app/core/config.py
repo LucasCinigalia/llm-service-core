@@ -43,6 +43,9 @@ class LLMSettings(BaseModel):
     max_retries: int = Field(default=2, ge=0, le=10)
     # Saída estruturada: tentativas no total (1 = sem correção; 2 = uma tentativa de correção).
     structured_output_max_attempts: int = Field(default=2, ge=1, le=5)
+    # Tool calling: rodadas modelo → ferramentas → modelo antes de desistir, e tempo por ferramenta.
+    tool_max_iterations: int = Field(default=8, ge=1, le=50)
+    tool_timeout_seconds: float = Field(default=30.0, gt=0, le=600)
 
     # Haiku: o modelo mais rápido e barato da Anthropic, ótimo para estudar e para volume.
     # Troque por "claude-sonnet-5-5" ou "claude-opus-5-5" quando precisar de mais capacidade.

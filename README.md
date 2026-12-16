@@ -71,3 +71,19 @@ result.output.category  # tipo SupportTicket
 
 Exemplo completo: [`docs/examples/structured_output.py`](docs/examples/structured_output.py)
 (`uv run python docs/examples/structured_output.py`).
+
+## Tool calling
+
+Funções `async` com tipos e docstring viram ferramentas; o serviço executa o loop
+modelo → ferramentas → modelo até a resposta final:
+
+```python
+async def get_order_status(order_id: str) -> str:
+    """Consulta o status de entrega de um pedido pelo código."""
+
+registry = ToolRegistry([Tool.from_function(get_order_status)])
+result = await ToolCallingService(chat_service, settings.llm).run(request, registry)
+```
+
+Exemplo completo: [`docs/examples/tool_calling.py`](docs/examples/tool_calling.py)
+(`uv run python docs/examples/tool_calling.py`).
