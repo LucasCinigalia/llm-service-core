@@ -8,7 +8,17 @@ import json
 from enum import StrEnum
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+
+# Nomes aceitos pelos provedores para schemas e ferramentas.
+NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+def _require_json_object(value: str) -> str:
+    if not isinstance(json.loads(value), dict):
+        msg = "must be a JSON object"
+        raise ValueError(msg)
+    return value
 
 
 class DomainModel(BaseModel):
@@ -22,11 +32,91 @@ class DomainModel(BaseModel):
 class Role(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
+    TOOL = "tool"  # resultados de ferramentas, devolvidos ao modelo
+
+
+# --- Ferramentas (tool calling) -----------------------------------------------------------------
+# Fluxo: o request declara ToolSpecs → o modelo responde com ToolCalls (stop_reason TOOL_USE) →
+# a aplicação executa e devolve ToolResults numa mensagem TOOL → o modelo continua.
+
+
+class ToolSpec(DomainModel):
+    """Uma ferramenta que o modelo PODE pedir para chamar (ele não executa nada sozinho)."""
+
+    name: str = Field(pattern=NAME_PATTERN)
+    # A descrição é o que o modelo lê para decidir QUANDO usar a ferramenta: escreva com cuidado.
+    description: str = Field(min_length=1)
+    input_schema: str  # JSON Schema dos argumentos, como texto (mantém o request hashable)
+
+    _validate_schema = field_validator("input_schema")(_require_json_object)
+
+    def input_schema_dict(self) -> dict[str, Any]:
+        schema: dict[str, Any] = json.loads(self.input_schema)
+        return schema
+
+
+class ToolCall(DomainModel):
+    """O modelo pedindo para executar uma ferramenta."""
+
+    id: str = Field(min_length=1)  # liga a chamada ao seu resultado
+    name: str
+    arguments: str  # JSON gerado pelo modelo — validar antes de usar!
+
+    _validate_arguments = field_validator("arguments")(_require_json_object)
+
+    def arguments_dict(self) -> dict[str, Any]:
+        arguments: dict[str, Any] = json.loads(self.arguments)
+        return arguments
+
+
+class ToolResult(DomainModel):
+    call_id: str = Field(min_length=1)
+    content: str
+    # Erros também voltam ao modelo (ele pode tentar outra abordagem), marcados como erro.
+    is_error: bool = False
+
+
+class ProviderState(DomainModel):
+    """Conteúdo bruto de um turno do assistente, no formato do provedor que o gerou.
+
+    Modelos com raciocínio (thinking) exigem que o turno volte **inalterado** no request seguinte
+    (blocos de thinking assinados). O domínio não interpreta isto: só guarda e devolve. O adapter
+    do mesmo provedor reenvia o conteúdo exatamente como recebeu.
+    """
+
+    provider: str
+    payload: str  # JSON opaco
 
 
 class Message(DomainModel):
     role: Role
-    content: str = Field(min_length=1)
+    content: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()  # só no papel ASSISTANT
+    tool_results: tuple[ToolResult, ...] = ()  # só no papel TOOL
+    provider_state: ProviderState | None = None  # só no papel ASSISTANT
+
+    @model_validator(mode="after")
+    def _check_shape_for_role(self) -> Self:
+        problem = None
+        match self.role:
+            case Role.USER:
+                if not self.content:
+                    problem = "user messages need non-empty content"
+                elif self.tool_calls or self.tool_results or self.provider_state:
+                    problem = "user messages cannot carry tool calls, tool results or state"
+            case Role.ASSISTANT:
+                if not self.content and not self.tool_calls:
+                    problem = "assistant messages need content or tool_calls"
+                elif self.tool_results:
+                    problem = "assistant messages cannot carry tool results"
+            case Role.TOOL:
+                if not self.tool_results:
+                    problem = "tool messages need tool_results"
+                elif self.content or self.tool_calls or self.provider_state:
+                    problem = "tool messages carry only tool_results"
+        if problem:
+            raise ValueError(problem)
+        return self
 
 
 class OutputSchema(DomainModel):
@@ -36,16 +126,10 @@ class OutputSchema(DomainModel):
     texto JSON (e não como ``dict``) para o ``ChatRequest`` continuar imutável e *hashable*.
     """
 
-    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    name: str = Field(pattern=NAME_PATTERN)
     json_schema: str
 
-    @field_validator("json_schema")
-    @classmethod
-    def _must_be_a_json_object(cls, value: str) -> str:
-        if not isinstance(json.loads(value), dict):
-            msg = "json_schema must be a JSON object"
-            raise ValueError(msg)
-        return value
+    _validate_schema = field_validator("json_schema")(_require_json_object)
 
     @classmethod
     def from_model(cls, model: type[BaseModel]) -> Self:
@@ -71,6 +155,8 @@ class ChatRequest(DomainModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     # Quando definido, a resposta deve ser um JSON válido segundo este schema.
     output_schema: OutputSchema | None = None
+    # Ferramentas que o modelo pode pedir para chamar nesta rodada.
+    tools: tuple[ToolSpec, ...] = ()
 
 
 class StopReason(StrEnum):
@@ -80,6 +166,7 @@ class StopReason(StrEnum):
     MAX_TOKENS = "max_tokens"  # cortado pelo limite: a resposta pode estar incompleta
     STOP_SEQUENCE = "stop_sequence"  # encontrou uma sequência de parada
     CONTENT_FILTER = "content_filter"  # bloqueado por política de segurança do provedor
+    TOOL_USE = "tool_use"  # o modelo quer chamar ferramentas: veja ChatResponse.tool_calls
 
 
 class Usage(DomainModel):
@@ -99,6 +186,18 @@ class ChatResponse(DomainModel):
     provider: str
     stop_reason: StopReason
     usage: Usage
+    tool_calls: tuple[ToolCall, ...] = ()
+    # Turno bruto do provedor, para reenvio inalterado (ver ProviderState). Nunca exposto na API.
+    provider_state: ProviderState | None = None
+
+    def to_message(self) -> Message:
+        """Esta resposta como turno do assistente, para continuar a conversa."""
+        return Message(
+            role=Role.ASSISTANT,
+            content=self.content,
+            tool_calls=self.tool_calls,
+            provider_state=self.provider_state,
+        )
 
 
 # --- Streaming ----------------------------------------------------------------------------------

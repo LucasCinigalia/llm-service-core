@@ -1,5 +1,6 @@
 """Testes do adapter da OpenAI, sem rede e sem chave de API (ver ``tests/http_mock.py``)."""
 
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -19,10 +20,14 @@ from app.domain.llm import (
     ChatRequest,
     Message,
     OutputSchema,
+    ProviderState,
     Role,
     StopReason,
     StreamCompleted,
     TextDelta,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
 )
 from app.domain.ports import LLMProvider
 from app.infra.llm.openai_provider import OpenAIProvider, _to_strict_schema
@@ -91,12 +96,13 @@ def ok(**overrides: Any) -> Handler:
 
 
 def make_request(**kwargs: Any) -> ChatRequest:
+    default_messages = (
+        Message(role=Role.USER, content="Oi"),
+        Message(role=Role.ASSISTANT, content="Olá!"),
+        Message(role=Role.USER, content="Explique RAG."),
+    )
     return ChatRequest(
-        messages=(
-            Message(role=Role.USER, content="Oi"),
-            Message(role=Role.ASSISTANT, content="Olá!"),
-            Message(role=Role.USER, content="Explique RAG."),
-        ),
+        messages=kwargs.pop("messages", default_messages),
         max_output_tokens=kwargs.pop("max_output_tokens", 1000),
         **kwargs,
     )
@@ -210,9 +216,9 @@ async def test_explicit_refusal_maps_to_content_filter(provider_factory: Provide
 async def test_unexpected_finish_reason_is_a_provider_error(
     provider_factory: ProviderFactory,
 ) -> None:
-    provider, _ = provider_factory(ok(finish_reason="tool_calls"))
+    provider, _ = provider_factory(ok(finish_reason="function_call"))
 
-    with pytest.raises(LLMProviderError, match="tool_calls"):
+    with pytest.raises(LLMProviderError, match="function_call"):
         await provider.chat(make_request())
 
 
@@ -396,3 +402,97 @@ async def test_stream_also_sends_response_format(provider_factory: ProviderFacto
     ]
 
     assert recorder.last_body["response_format"]["json_schema"]["name"] == "Line"
+
+
+# --- Ferramentas -----------------------------------------------------------------------------
+
+WEATHER_TOOL = ToolSpec(
+    name="get_weather",
+    description="Temperatura atual de uma cidade.",
+    input_schema=json.dumps(
+        {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+    ),
+)
+
+
+def tool_call_message() -> dict[str, Any]:
+    return {
+        "role": "assistant",
+        "content": None,
+        "refusal": None,
+        "tool_calls": [
+            {
+                "id": "call_abc",
+                "type": "function",
+                "function": {"name": "get_weather", "arguments": '{"city": "Paris"}'},
+            }
+        ],
+    }
+
+
+async def test_sends_tools_as_strict_functions(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(ok())
+
+    await provider.chat(make_request(tools=(WEATHER_TOOL,)))
+
+    [tool] = recorder.last_body["tools"]
+    assert tool["type"] == "function"
+    assert tool["function"]["name"] == "get_weather"
+    assert tool["function"]["strict"] is True
+    assert tool["function"]["parameters"]["additionalProperties"] is False
+
+
+async def test_translates_tool_calls(provider_factory: ProviderFactory) -> None:
+    completion = completion_json(finish_reason="tool_calls")
+    completion["choices"][0]["message"] = tool_call_message()
+    provider, _ = provider_factory(json_response(200, completion))
+
+    response = await provider.chat(make_request(tools=(WEATHER_TOOL,)))
+
+    assert response.stop_reason is StopReason.TOOL_USE
+    assert response.content == ""
+    [tool_call] = response.tool_calls
+    assert tool_call.id == "call_abc"
+    assert tool_call.arguments_dict() == {"city": "Paris"}
+
+
+async def test_sends_tool_turns_in_openai_format(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(ok())
+    assistant_turn = Message(
+        role=Role.ASSISTANT,
+        tool_calls=(
+            ToolCall(id="call_1", name="get_weather", arguments='{"city": "Paris"}'),
+            ToolCall(id="call_2", name="get_weather", arguments='{"city": "Rio"}'),
+        ),
+        # Estado de outro provider: a OpenAI reconstrói o turno a partir do domínio.
+        provider_state=ProviderState(provider="anthropic", payload="[]"),
+    )
+    results = Message(
+        role=Role.TOOL,
+        tool_results=(
+            ToolResult(call_id="call_1", content="20 °C"),
+            ToolResult(call_id="call_2", content="cidade não encontrada", is_error=True),
+        ),
+    )
+
+    await provider.chat(
+        make_request(messages=(Message(role=Role.USER, content="Tempo?"), assistant_turn, results))
+    )
+
+    _, assistant, first_result, second_result = recorder.last_body["messages"]
+    assert assistant["content"] is None
+    assert [c["id"] for c in assistant["tool_calls"]] == ["call_1", "call_2"]
+    # Na OpenAI, cada resultado é uma mensagem `tool` separada.
+    assert first_result == {"role": "tool", "tool_call_id": "call_1", "content": "20 °C"}
+    assert second_result["content"] == "Error: cidade não encontrada"
+
+
+async def test_streaming_with_tools_is_rejected_before_any_request(
+    provider_factory: ProviderFactory,
+) -> None:
+    provider, recorder = provider_factory(ok())
+
+    with pytest.raises(LLMConfigurationError, match="Streaming with tools"):
+        _ = [event async for event in provider.stream(make_request(tools=(WEATHER_TOOL,)))]
+
+    assert recorder.requests == []

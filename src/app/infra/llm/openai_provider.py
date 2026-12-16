@@ -21,8 +21,11 @@ from openai.types import CompletionUsage
 from openai.types.chat import (
     ChatCompletion,
     ChatCompletionAssistantMessageParam,
+    ChatCompletionFunctionToolParam,
+    ChatCompletionMessageFunctionToolCallParam,
     ChatCompletionMessageParam,
     ChatCompletionSystemMessageParam,
+    ChatCompletionToolMessageParam,
     ChatCompletionUserMessageParam,
 )
 from openai.types.shared_params import ResponseFormatJSONSchema
@@ -47,6 +50,8 @@ from app.domain.llm import (
     StreamCompleted,
     StreamEvent,
     TextDelta,
+    ToolCall,
+    ToolSpec,
     Usage,
 )
 
@@ -57,6 +62,7 @@ _FINISH_REASONS: dict[str, StopReason] = {
     "stop": StopReason.END_TURN,
     "length": StopReason.MAX_TOKENS,
     "content_filter": StopReason.CONTENT_FILTER,
+    "tool_calls": StopReason.TOOL_USE,
 }
 
 
@@ -101,6 +107,7 @@ class OpenAIProvider:
                 ),
                 reasoning_effort=self._reasoning_effort or openai.omit,
                 response_format=_response_format(request),
+                tools=[_to_tool_param(tool) for tool in request.tools] or openai.omit,
             )
         except openai.APIError as exc:
             raise _translate_error(exc) from exc
@@ -108,6 +115,11 @@ class OpenAIProvider:
         return self._to_domain(completion)
 
     async def stream(self, request: ChatRequest) -> AsyncGenerator[StreamEvent, None]:
+        if request.tools:
+            # No streaming da OpenAI os argumentos das tools chegam fragmentados em vários chunks;
+            # montar isso fica fora do escopo deste boilerplate. Use chat() com tools.
+            msg = "Streaming with tools is not supported by the OpenAI adapter; use chat()"
+            raise LLMConfigurationError(msg)
         parts: list[str] = []
         model = request.model or self._model
         finish_reason: str | None = None
@@ -172,6 +184,11 @@ class OpenAIProvider:
             finish_reason=choice.finish_reason,
             refused=bool(choice.message.refusal),
             usage=completion.usage,
+            tool_calls=tuple(
+                ToolCall(id=call.id, name=call.function.name, arguments=call.function.arguments)
+                for call in choice.message.tool_calls or ()
+                if call.type == "function"
+            ),
         )
 
     def _build_response(
@@ -182,6 +199,7 @@ class OpenAIProvider:
         finish_reason: str | None,
         refused: bool,
         usage: CompletionUsage | None,
+        tool_calls: tuple[ToolCall, ...] = (),
     ) -> ChatResponse:
         """Monta a resposta de domínio — compartilhado por ``chat`` e ``stream``."""
         if refused:
@@ -190,7 +208,7 @@ class OpenAIProvider:
         else:
             mapped = _FINISH_REASONS.get(finish_reason or "")
             if mapped is None:
-                # tool_calls/function_call só ocorrem com tools, que ainda não usamos.
+                # function_call é o formato antigo (pré-tools), que não usamos.
                 msg = f"Unexpected finish_reason from OpenAI: {finish_reason!r}"
                 raise LLMProviderError(msg)
             stop_reason = mapped
@@ -210,6 +228,7 @@ class OpenAIProvider:
                 input_tokens=usage.prompt_tokens if usage else 0,
                 output_tokens=usage.completion_tokens if usage else 0,
             ),
+            tool_calls=tool_calls,
         )
 
 
@@ -250,20 +269,57 @@ def _to_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return node
 
 
+def _to_tool_param(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
+    return ChatCompletionFunctionToolParam(
+        type="function",
+        function={
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": _to_strict_schema(tool.input_schema_dict()),
+            "strict": True,  # mesmas regras de schema da saída estruturada
+        },
+    )
+
+
 def _to_messages(request: ChatRequest) -> list[ChatCompletionMessageParam]:
     messages: list[ChatCompletionMessageParam] = []
     if request.system is not None:
         messages.append(ChatCompletionSystemMessageParam(role="system", content=request.system))
-    messages.extend(_to_message_param(message) for message in request.messages)
+    for message in request.messages:
+        messages.extend(_to_message_params(message))
     return messages
 
 
-def _to_message_param(message: Message) -> ChatCompletionMessageParam:
+def _to_message_params(message: Message) -> list[ChatCompletionMessageParam]:
+    """Uma mensagem de domínio pode virar várias na OpenAI (um resultado de tool por mensagem)."""
     match message.role:
         case Role.USER:
-            return ChatCompletionUserMessageParam(role="user", content=message.content)
+            return [ChatCompletionUserMessageParam(role="user", content=message.content)]
         case Role.ASSISTANT:
-            return ChatCompletionAssistantMessageParam(role="assistant", content=message.content)
+            # A OpenAI não exige reenviar raciocínio: o turno é reconstruído a partir do domínio.
+            assistant = ChatCompletionAssistantMessageParam(
+                role="assistant", content=message.content or None
+            )
+            if message.tool_calls:
+                assistant["tool_calls"] = [
+                    ChatCompletionMessageFunctionToolCallParam(
+                        id=call.id,
+                        type="function",
+                        function={"name": call.name, "arguments": call.arguments},
+                    )
+                    for call in message.tool_calls
+                ]
+            return [assistant]
+        case Role.TOOL:
+            # A OpenAI não tem campo de erro no resultado: sinalizamos no próprio texto.
+            return [
+                ChatCompletionToolMessageParam(
+                    role="tool",
+                    tool_call_id=result.call_id,
+                    content=f"Error: {result.content}" if result.is_error else result.content,
+                )
+                for result in message.tool_results
+            ]
 
 
 def _translate_error(exc: openai.APIError) -> AppError:

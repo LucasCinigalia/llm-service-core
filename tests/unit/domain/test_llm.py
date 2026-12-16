@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -6,8 +8,11 @@ from app.domain.llm import (
     ChatResponse,
     Message,
     OutputSchema,
+    ProviderState,
     Role,
     StopReason,
+    ToolCall,
+    ToolResult,
     Usage,
 )
 
@@ -128,3 +133,66 @@ def test_output_schema_rejects_invalid_names(name: str) -> None:
 def test_output_schema_requires_a_json_object(json_schema: str) -> None:
     with pytest.raises(ValidationError):
         OutputSchema(name="X", json_schema=json_schema)
+
+
+# --- Ferramentas -----------------------------------------------------------------------------
+
+
+def call(**overrides: str) -> ToolCall:
+    return ToolCall(
+        **{"id": "call_1", "name": "get_weather", "arguments": '{"city": "Paris"}', **overrides}
+    )
+
+
+def test_tool_call_arguments_must_be_a_json_object() -> None:
+    assert call().arguments_dict() == {"city": "Paris"}
+    with pytest.raises(ValidationError):
+        call(arguments="[1, 2]")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "problem"),
+    [
+        ({"role": Role.USER, "content": ""}, "content"),
+        ({"role": Role.USER, "content": "oi", "tool_calls": (call(),)}, "user messages cannot"),
+        ({"role": Role.ASSISTANT}, "content or tool_calls"),
+        ({"role": Role.TOOL}, "tool_results"),
+        (
+            {
+                "role": Role.TOOL,
+                "content": "x",
+                "tool_results": (ToolResult(call_id="c", content="r"),),
+            },
+            "only tool_results",
+        ),
+    ],
+)
+def test_message_shape_depends_on_role(kwargs: dict[str, Any], problem: str) -> None:
+    with pytest.raises(ValidationError, match=problem):
+        Message(**kwargs)
+
+
+def test_assistant_message_may_have_only_tool_calls() -> None:
+    message = Message(role=Role.ASSISTANT, tool_calls=(call(),))
+
+    assert message.content == ""
+
+
+def test_response_becomes_the_assistant_turn_of_the_conversation() -> None:
+    state = ProviderState(provider="anthropic", payload="[]")
+    response = ChatResponse(
+        content="Vou consultar.",
+        model="m",
+        provider="anthropic",
+        stop_reason=StopReason.TOOL_USE,
+        usage=Usage(input_tokens=1, output_tokens=1),
+        tool_calls=(call(),),
+        provider_state=state,
+    )
+
+    message = response.to_message()
+
+    assert message.role is Role.ASSISTANT
+    assert message.content == "Vou consultar."
+    assert message.tool_calls == (call(),)
+    assert message.provider_state == state  # o turno bruto viaja junto para ser reenviado

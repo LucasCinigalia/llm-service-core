@@ -26,10 +26,12 @@ from typing import Any
 from app.domain.llm import (
     ChatRequest,
     ChatResponse,
+    Role,
     StopReason,
     StreamCompleted,
     StreamEvent,
     TextDelta,
+    ToolCall,
     Usage,
 )
 
@@ -79,6 +81,22 @@ class FakeLLMProvider:
     @property
     def name(self) -> str:
         return self._name
+
+    def tool_call_response(
+        self, name: str, *, call_id: str = "call_1", **arguments: Any
+    ) -> ChatResponse:
+        """Resposta programável em que o "modelo" pede para chamar uma ferramenta.
+
+        Ex.: ``fake.enqueue(fake.tool_call_response("get_weather", city="Paris"), "Faz 20 °C.")``
+        """
+        return ChatResponse(
+            content="",
+            model=self._model,
+            provider=self._name,
+            stop_reason=StopReason.TOOL_USE,
+            usage=Usage(input_tokens=1, output_tokens=estimate_tokens(json.dumps(arguments))),
+            tool_calls=(ToolCall(id=call_id, name=name, arguments=json.dumps(arguments)),),
+        )
 
     def enqueue(self, *items: ScriptedItem) -> None:
         """Programa as próximas respostas (consumidas na ordem, uma por chamada)."""
@@ -131,6 +149,11 @@ class FakeLLMProvider:
 
     @staticmethod
     def _echo(request: ChatRequest) -> str:
+        last = request.messages[-1]
+        if last.role is Role.TOOL:
+            # Depois de executar ferramentas: "responde" usando os resultados.
+            results = " | ".join(result.content for result in last.tool_results)
+            return f"[fake] tool results: {results}"
         if request.output_schema is not None:
             # Saída estruturada sem resposta programada: um JSON de exemplo que segue o schema.
             schema = request.output_schema.as_dict()

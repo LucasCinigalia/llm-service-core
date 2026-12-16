@@ -60,6 +60,8 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 12b. feat(api): service de streaming + endpoint SSE `/v1/chat/stream`
 - [x] 13. feat: saída estruturada (Pydantic)
 - [ ] 14. feat: tool calling genérico
+  - [x] 14a. feat(infra): tools no domínio e nos 3 providers (reenvio intacto do turno) + contrato
+  - [ ] 14b. feat(services): registro de tools a partir de funções + loop de execução
 - [ ] 15. feat: resiliência — retry com backoff, timeout e fallback entre providers
 - [ ] 16. feat: uso de tokens e custo por request
 - [ ] 17. feat: prompts versionados como arquivos

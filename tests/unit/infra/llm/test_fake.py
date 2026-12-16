@@ -16,6 +16,7 @@ from app.domain.llm import (
     StreamCompleted,
     StreamEvent,
     TextDelta,
+    ToolResult,
     Usage,
 )
 from app.domain.ports import LLMProvider
@@ -227,3 +228,31 @@ async def test_generates_schema_valid_json_when_nothing_is_scripted() -> None:
     assert customer.tier == "free"
     assert customer.age == 18
     assert len(customer.address.zip_code) >= 8
+
+
+# --- Ferramentas -----------------------------------------------------------------------------
+
+
+async def test_can_script_a_tool_call() -> None:
+    provider = FakeLLMProvider()
+    provider.enqueue(provider.tool_call_response("get_weather", city="Paris"))
+
+    response = await provider.chat(make_request())
+
+    assert response.stop_reason is StopReason.TOOL_USE
+    [tool_call] = response.tool_calls
+    assert tool_call.name == "get_weather"
+    assert tool_call.arguments_dict() == {"city": "Paris"}
+
+
+async def test_echoes_tool_results_when_nothing_is_scripted() -> None:
+    request = ChatRequest(
+        messages=(
+            Message(role=Role.USER, content="Como está o tempo em Paris?"),
+            Message(role=Role.TOOL, tool_results=(ToolResult(call_id="call_1", content="20 °C"),)),
+        )
+    )
+
+    response = await FakeLLMProvider().chat(request)
+
+    assert response.content == "[fake] tool results: 20 °C"

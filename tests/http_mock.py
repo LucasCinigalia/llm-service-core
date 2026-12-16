@@ -62,3 +62,9 @@ def sse_response(events: list[tuple[str | None, dict[str, Any] | str]]) -> Handl
     return lambda _request: httpx2.Response(
         200, content=body.encode(), headers={"content-type": "text/event-stream"}
     )
+
+
+def sequence(*handlers: Handler) -> Handler:
+    """Cada requisição recebe o próximo handler da lista (para conversas com várias chamadas)."""
+    remaining = list(handlers)
+    return lambda request: remaining.pop(0)(request)

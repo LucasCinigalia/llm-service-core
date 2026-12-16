@@ -5,6 +5,7 @@ Injetamos no SDK um cliente ``httpx2`` com ``MockTransport``: o SDK monta a requ
 Assim testamos o adapter *e* a integração com o SDK de verdade — só a rede é simulada.
 """
 
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any, Literal
 
@@ -25,10 +26,14 @@ from app.domain.llm import (
     ChatRequest,
     Message,
     OutputSchema,
+    ProviderState,
     Role,
     StopReason,
     StreamCompleted,
     TextDelta,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
 )
 from app.domain.ports import LLMProvider
 from app.infra.llm.anthropic_provider import REFUSAL_FALLBACK_BETA, AnthropicProvider
@@ -95,12 +100,13 @@ def ok(**overrides: Any) -> Handler:
 
 
 def make_request(**kwargs: Any) -> ChatRequest:
+    default_messages = (
+        Message(role=Role.USER, content="Oi"),
+        Message(role=Role.ASSISTANT, content="Olá!"),
+        Message(role=Role.USER, content="Explique RAG."),
+    )
     return ChatRequest(
-        messages=(
-            Message(role=Role.USER, content="Oi"),
-            Message(role=Role.ASSISTANT, content="Olá!"),
-            Message(role=Role.USER, content="Explique RAG."),
-        ),
+        messages=kwargs.pop("messages", default_messages),
         max_output_tokens=kwargs.pop("max_output_tokens", 1000),
         **kwargs,
     )
@@ -132,7 +138,8 @@ async def test_translates_domain_request_into_messages_api_call(
     assert recorder.last_body["system"] == "Seja conciso."
     assert recorder.last_body["messages"] == [
         {"role": "user", "content": "Oi"},
-        {"role": "assistant", "content": "Olá!"},
+        # Turnos do assistente vão como lista de blocos (formato que também carrega tool_use).
+        {"role": "assistant", "content": [{"type": "text", "text": "Olá!"}]},
         {"role": "user", "content": "Explique RAG."},
     ]
 
@@ -272,9 +279,9 @@ async def test_refusal_may_have_no_text(provider_factory: ProviderFactory) -> No
 async def test_unexpected_stop_reason_is_a_provider_error(
     provider_factory: ProviderFactory,
 ) -> None:
-    provider, _ = provider_factory(ok(stop_reason="tool_use"))
+    provider, _ = provider_factory(ok(stop_reason="pause_turn"))
 
-    with pytest.raises(LLMProviderError, match="tool_use"):
+    with pytest.raises(LLMProviderError, match="pause_turn"):
         await provider.chat(make_request())
 
 
@@ -472,3 +479,116 @@ async def test_combines_output_schema_with_effort(provider_factory: ProviderFact
 
     assert recorder.last_body["output_config"]["effort"] == "low"
     assert "format" in recorder.last_body["output_config"]
+
+
+# --- Ferramentas -----------------------------------------------------------------------------
+
+WEATHER_TOOL = ToolSpec(
+    name="get_weather",
+    description="Temperatura atual de uma cidade.",
+    input_schema=json.dumps(
+        {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+    ),
+)
+
+TOOL_USE_CONTENT = [
+    {"type": "thinking", "thinking": "", "signature": "sig-abc-123"},
+    {"type": "text", "text": "Vou consultar."},
+    {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"}},
+]
+
+
+async def test_sends_tools_as_strict_definitions(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(ok())
+
+    await provider.chat(make_request(tools=(WEATHER_TOOL,)))
+
+    [tool] = recorder.last_body["tools"]
+    assert tool["name"] == "get_weather"
+    assert tool["description"] == "Temperatura atual de uma cidade."
+    assert tool["strict"] is True
+    assert tool["input_schema"]["additionalProperties"] is False
+
+
+async def test_omits_tools_when_none_are_declared(provider_factory: ProviderFactory) -> None:
+    provider, recorder = provider_factory(ok())
+
+    await provider.chat(make_request())
+
+    assert "tools" not in recorder.last_body
+
+
+async def test_translates_tool_use_into_tool_calls(provider_factory: ProviderFactory) -> None:
+    provider, _ = provider_factory(ok(content=TOOL_USE_CONTENT, stop_reason="tool_use"))
+
+    response = await provider.chat(make_request(tools=(WEATHER_TOOL,)))
+
+    assert response.stop_reason is StopReason.TOOL_USE
+    assert response.content == "Vou consultar."
+    [tool_call] = response.tool_calls
+    assert tool_call.id == "toolu_1"
+    assert tool_call.arguments_dict() == {"city": "Paris"}
+
+
+async def test_replays_its_own_turn_verbatim_including_signed_thinking(
+    provider_factory: ProviderFactory,
+) -> None:
+    # 1ª chamada: o modelo pensa e pede a ferramenta. 2ª: recebe o resultado.
+    provider, recorder = provider_factory(ok(content=TOOL_USE_CONTENT, stop_reason="tool_use"))
+    request = make_request(tools=(WEATHER_TOOL,))
+    first = await provider.chat(request)
+
+    follow_up = request.model_copy(
+        update={
+            "messages": (
+                *request.messages,
+                first.to_message(),
+                Message(
+                    role=Role.TOOL,
+                    tool_results=(ToolResult(call_id="toolu_1", content="20 °C"),),
+                ),
+            )
+        }
+    )
+    await provider.chat(follow_up)
+
+    *_, assistant_turn, tool_turn = recorder.last_body["messages"]
+    # O turno volta EXATAMENTE como veio — inclusive o bloco de thinking e sua assinatura.
+    assert assistant_turn == {"role": "assistant", "content": TOOL_USE_CONTENT}
+    # Resultados de ferramenta são uma mensagem de usuário com blocos tool_result.
+    assert tool_turn == {
+        "role": "user",
+        "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "20 °C", "is_error": False}
+        ],
+    }
+
+
+async def test_rebuilds_turns_that_came_from_another_provider(
+    provider_factory: ProviderFactory,
+) -> None:
+    provider, recorder = provider_factory(ok())
+    foreign_turn = Message(
+        role=Role.ASSISTANT,
+        tool_calls=(ToolCall(id="call_9", name="get_weather", arguments='{"city": "Rio"}'),),
+        provider_state=ProviderState(provider="openai", payload="{}"),  # ignorado aqui
+    )
+
+    await provider.chat(
+        make_request(
+            messages=(
+                Message(role=Role.USER, content="Tempo no Rio?"),
+                foreign_turn,
+                Message(
+                    role=Role.TOOL,
+                    tool_results=(ToolResult(call_id="call_9", content="falhou", is_error=True),),
+                ),
+            )
+        )
+    )
+
+    _, assistant_turn, tool_turn = recorder.last_body["messages"]
+    assert assistant_turn["content"] == [
+        {"type": "tool_use", "id": "call_9", "name": "get_weather", "input": {"city": "Rio"}}
+    ]
+    assert tool_turn["content"][0]["is_error"] is True
