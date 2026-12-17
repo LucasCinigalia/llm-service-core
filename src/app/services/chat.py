@@ -50,6 +50,7 @@ class ChatService:
         log.info(
             "llm_request_completed",
             model=response.model,
+            responded_by=response.provider,  # com fallback, pode não ser o provider principal
             stop_reason=response.stop_reason,
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
@@ -107,6 +108,7 @@ class ChatService:
         log.info(
             "llm_stream_completed",
             model=response.model,
+            responded_by=response.provider,  # com fallback, pode não ser o provider principal
             stop_reason=response.stop_reason,
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,

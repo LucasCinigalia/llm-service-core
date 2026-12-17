@@ -9,6 +9,7 @@ from app.infra.llm.factory import (
     build_llm_provider,
 )
 from app.infra.llm.fake import FakeLLMProvider
+from app.infra.llm.fallback import FallbackLLMProvider
 from app.infra.llm.openai_provider import OpenAIProvider
 from app.infra.llm.retrying import RetryingLLMProvider
 
@@ -52,3 +53,24 @@ def test_factory_double_checks_required_openai_settings() -> None:
 
     with pytest.raises(ProviderNotAvailableError, match="LLM__OPENAI_MODEL"):
         build_llm_provider(settings)
+
+
+async def test_composes_fallback_of_retrying_providers() -> None:
+    settings = LLMSettings(
+        default_provider="anthropic",
+        anthropic_api_key=SecretStr("sk-ant"),
+        openai_api_key=SecretStr("sk-oai"),
+        fallback_providers=["openai"],
+    )
+
+    provider = build_llm_provider(settings)
+
+    # Fallback( Retrying(anthropic), Retrying(openai) )
+    assert isinstance(provider, FallbackLLMProvider)
+    primary, backup = provider.providers
+    assert isinstance(primary, RetryingLLMProvider)
+    assert isinstance(primary.inner, AnthropicProvider)
+    assert isinstance(backup, RetryingLLMProvider)
+    assert isinstance(backup.inner, OpenAIProvider)
+    assert provider.name == "fallback(anthropic,openai)"
+    await provider.aclose()

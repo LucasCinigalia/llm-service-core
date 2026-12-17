@@ -2,7 +2,10 @@
 
 É o único lugar que conhece *todos* os adapters e decorators. A composição final é::
 
-    RetryingLLMProvider( <adapter: anthropic | openai | fake> )
+    Fallback( Retrying(principal), Retrying(reserva 1), ... )   # com LLM__FALLBACK_PROVIDERS
+    Retrying(principal)                                         # sem fallback
+
+Cada provider esgota as próprias retentativas antes de passar a vez ao próximo.
 
 Adicionar um provider novo = criar o adapter e registrar em ``build_base_provider``; nenhum
 service ou rota muda.
@@ -12,6 +15,7 @@ from app.core.config import LLMProviderName, LLMSettings
 from app.domain.ports import LLMProvider
 from app.infra.llm.anthropic_provider import AnthropicProvider
 from app.infra.llm.fake import FakeLLMProvider
+from app.infra.llm.fallback import FallbackLLMProvider
 from app.infra.llm.openai_provider import OpenAIProvider
 from app.infra.llm.retrying import RetryingLLMProvider
 
@@ -21,16 +25,23 @@ class ProviderNotAvailableError(RuntimeError):
 
 
 def build_llm_provider(settings: LLMSettings) -> LLMProvider:
-    """O provider que a aplicação usa: o adapter configurado, embrulhado nos decorators."""
-    provider = build_base_provider(settings.default_provider, settings)
-    if settings.retry_max_attempts > 1:
-        provider = RetryingLLMProvider(
-            provider,
-            max_attempts=settings.retry_max_attempts,
-            initial_delay_seconds=settings.retry_initial_delay_seconds,
-            max_delay_seconds=settings.retry_max_delay_seconds,
-        )
-    return provider
+    """O provider que a aplicação usa: os adapters configurados, embrulhados nos decorators."""
+    chain = [settings.default_provider, *settings.fallback_providers]
+    providers = [_with_retry(build_base_provider(name, settings), settings) for name in chain]
+    if len(providers) == 1:
+        return providers[0]
+    return FallbackLLMProvider(providers)
+
+
+def _with_retry(provider: LLMProvider, settings: LLMSettings) -> LLMProvider:
+    if settings.retry_max_attempts <= 1:
+        return provider
+    return RetryingLLMProvider(
+        provider,
+        max_attempts=settings.retry_max_attempts,
+        initial_delay_seconds=settings.retry_initial_delay_seconds,
+        max_delay_seconds=settings.retry_max_delay_seconds,
+    )
 
 
 def build_base_provider(name: LLMProviderName, settings: LLMSettings) -> LLMProvider:

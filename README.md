@@ -88,3 +88,15 @@ result = await ToolCallingService(chat_service, settings.llm).run(request, regis
 
 Exemplo completo: [`docs/examples/tool_calling.py`](docs/examples/tool_calling.py)
 (`uv run python docs/examples/tool_calling.py`).
+
+## Resiliência
+
+Falhas transitórias (timeout, 429, 5xx, sobrecarga) são tentadas de novo com backoff exponencial
+e jitter, respeitando o `Retry-After`. Com providers de reserva, se o principal continuar falhando,
+a chamada passa para o próximo:
+
+```bash
+LLM__DEFAULT_PROVIDER=anthropic
+LLM__FALLBACK_PROVIDERS=["openai"]   # Fallback(Retrying(anthropic), Retrying(openai))
+LLM__RETRY_MAX_ATTEMPTS=3
+```

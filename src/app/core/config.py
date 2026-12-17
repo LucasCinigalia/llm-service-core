@@ -68,20 +68,34 @@ class LLMSettings(BaseModel):
     # Só para modelos de raciocínio. None = padrão do modelo.
     openai_reasoning_effort: OpenAIReasoningEffort | None = None
 
+    # Providers de reserva, na ordem, usados quando o principal falha com erro transitório
+    # (mesmo depois do retry). Ex.: LLM__FALLBACK_PROVIDERS='["openai"]'
+    fallback_providers: list[LLMProviderName] = Field(default_factory=list)
+
     @model_validator(mode="after")
-    def _require_key_for_default_provider(self) -> Self:
+    def _validate_providers(self) -> Self:
+        chain = [self.default_provider, *self.fallback_providers]
+        if len(set(chain)) != len(chain):
+            msg = "fallback_providers must not repeat providers (nor include default_provider)"
+            raise ValueError(msg)
+        # Fail fast para TODOS os providers da cadeia: um fallback sem chave só seria
+        # descoberto no pior momento — quando o principal já está fora do ar.
+        for provider in chain:
+            self._require_settings_for(provider)
+        return self
+
+    def _require_settings_for(self, provider: LLMProviderName) -> None:
         required_keys: dict[str, SecretStr | None] = {
             "anthropic": self.anthropic_api_key,
             "openai": self.openai_api_key,
         }
-        if self.default_provider in required_keys and required_keys[self.default_provider] is None:
-            env_var = f"LLM__{self.default_provider.upper()}_API_KEY"
-            msg = f"default_provider={self.default_provider!r} requires {env_var} to be set"
+        if provider in required_keys and required_keys[provider] is None:
+            env_var = f"LLM__{provider.upper()}_API_KEY"
+            msg = f"provider {provider!r} requires {env_var} to be set"
             raise ValueError(msg)
-        if self.default_provider == "openai" and not self.openai_model:
-            msg = "default_provider='openai' requires a non-empty LLM__OPENAI_MODEL"
+        if provider == "openai" and not self.openai_model:
+            msg = "provider 'openai' requires a non-empty LLM__OPENAI_MODEL"
             raise ValueError(msg)
-        return self
 
 
 class Settings(BaseSettings):

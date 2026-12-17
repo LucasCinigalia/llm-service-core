@@ -140,3 +140,36 @@ def test_openai_rejects_an_empty_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(ValidationError, match="LLM__OPENAI_MODEL"):
         make_settings()
+
+
+# --- Fallback ---------------------------------------------------------------------------------
+
+
+def test_fallback_providers_are_read_from_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM__DEFAULT_PROVIDER", "anthropic")
+    monkeypatch.setenv("LLM__ANTHROPIC_API_KEY", "sk-ant")
+    monkeypatch.setenv("LLM__OPENAI_API_KEY", "sk-oai")
+    monkeypatch.setenv("LLM__FALLBACK_PROVIDERS", '["openai", "fake"]')
+
+    assert make_settings().llm.fallback_providers == ["openai", "fake"]
+
+
+def test_fallback_providers_need_their_own_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Descobrir que o reserva não tem chave só quando o principal cai seria o pior momento.
+    monkeypatch.setenv("LLM__DEFAULT_PROVIDER", "anthropic")
+    monkeypatch.setenv("LLM__ANTHROPIC_API_KEY", "sk-ant")
+    monkeypatch.setenv("LLM__FALLBACK_PROVIDERS", '["openai"]')
+
+    with pytest.raises(ValidationError, match="LLM__OPENAI_API_KEY"):
+        make_settings()
+
+
+@pytest.mark.parametrize("fallbacks", ['["fake"]', '["openai", "openai"]'])
+def test_fallback_chain_cannot_repeat_providers(
+    monkeypatch: pytest.MonkeyPatch, fallbacks: str
+) -> None:
+    monkeypatch.setenv("LLM__OPENAI_API_KEY", "sk-oai")
+    monkeypatch.setenv("LLM__FALLBACK_PROVIDERS", fallbacks)  # o principal padrão é "fake"
+
+    with pytest.raises(ValidationError, match="must not repeat"):
+        make_settings()
