@@ -18,6 +18,7 @@ from pydantic import Field
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.domain.llm import ChatRequest, ChatResponse, Message, Role, StopReason, ToolCall, Usage
+from app.domain.ports import LLMProvider
 from app.infra.llm.factory import build_llm_provider
 from app.infra.llm.fake import FakeLLMProvider
 from app.services.chat import ChatService
@@ -74,9 +75,13 @@ def script_fake(fake: FakeLLMProvider) -> None:
 async def main() -> None:
     settings = get_settings()
     configure_logging("WARNING")
-    provider = build_llm_provider(settings.llm)
-    if isinstance(provider, FakeLLMProvider):
-        script_fake(provider)
+    if settings.llm.default_provider == "fake":
+        # Montamos o fake direto (sem os decorators do factory) para poder programá-lo.
+        fake = FakeLLMProvider()
+        script_fake(fake)
+        provider: LLMProvider = fake
+    else:
+        provider = build_llm_provider(settings.llm)
 
     registry = ToolRegistry(
         [Tool.from_function(get_order_status), Tool.from_function(convert_currency)],
@@ -103,6 +108,9 @@ async def main() -> None:
             print(f"{marker} ferramenta:   {tool_result.content}")
     print(f"\nresposta:    {result.response.content}")
     print(f"iterações:   {result.iterations} | provider: {result.response.provider}")
+    cost = f"US$ {result.spend.cost.total_usd}" if result.spend.cost else "sem preço configurado"
+    tokens = result.spend.usage.total_tokens
+    print(f"gasto total: {tokens} tokens em {result.spend.calls} chamadas, {cost}")
 
 
 if __name__ == "__main__":
