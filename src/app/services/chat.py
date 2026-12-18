@@ -23,6 +23,7 @@ from app.domain.llm import (
     TextDelta,
 )
 from app.domain.ports import LLMProvider
+from app.services.costs import CostCalculator
 
 logger = get_logger(__name__)
 
@@ -31,6 +32,7 @@ class ChatService:
     def __init__(self, provider: LLMProvider, settings: LLMSettings) -> None:
         self._provider = provider
         self._settings = settings
+        self._costs = CostCalculator(settings.model_prices)
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
         request = self._apply_defaults(request)
@@ -47,13 +49,10 @@ class ChatService:
             )
             raise
 
+        response = self._with_cost(response, log)
         log.info(
             "llm_request_completed",
-            model=response.model,
-            responded_by=response.provider,  # com fallback, pode não ser o provider principal
-            stop_reason=response.stop_reason,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            **_usage_fields(response),
             latency_ms=_elapsed_ms(start),
         )
         if response.stop_reason is StopReason.MAX_TOKENS:
@@ -81,6 +80,7 @@ class ChatService:
                         ttft_ms = _elapsed_ms(start)
                     if isinstance(event, StreamCompleted):
                         outcome = "completed"
+                        event = StreamCompleted(response=self._with_cost(event.response, log))
                         self._log_stream_completed(log, event.response, request, start, ttft_ms)
                     yield event
         except AppError as exc:
@@ -107,21 +107,41 @@ class ChatService:
     ) -> None:
         log.info(
             "llm_stream_completed",
-            model=response.model,
-            responded_by=response.provider,  # com fallback, pode não ser o provider principal
-            stop_reason=response.stop_reason,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            **_usage_fields(response),
             ttft_ms=ttft_ms,
             latency_ms=_elapsed_ms(start),
         )
         if response.stop_reason is StopReason.MAX_TOKENS:
             log.warning("llm_response_truncated", max_output_tokens=request.max_output_tokens)
 
+    def _with_cost(self, response: ChatResponse, log: BoundLogger) -> ChatResponse:
+        cost = self._costs.cost_of(response)
+        if cost is None:
+            # Sem preço não há custo: melhor avisar do que reportar US$ 0 em silêncio.
+            log.warning("llm_price_unknown", model=response.model)
+            return response
+        return response.model_copy(update={"cost": cost})
+
     def _apply_defaults(self, request: ChatRequest) -> ChatRequest:
         if request.max_output_tokens is not None:
             return request
         return request.model_copy(update={"max_output_tokens": self._settings.max_output_tokens})
+
+
+def _usage_fields(response: ChatResponse) -> dict[str, object]:
+    """Campos comuns dos logs de conclusão — na prática, as métricas de uso de cada chamada."""
+    usage = response.usage
+    return {
+        "model": response.model,
+        "responded_by": response.provider,  # com fallback, pode não ser o provider principal
+        "stop_reason": response.stop_reason,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cache_read_tokens": usage.cache_read_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
+        # str(): Decimal exato no log (float perderia precisão; JSON não tem Decimal).
+        "cost_usd": str(response.cost.total_usd) if response.cost else None,
+    }
 
 
 def _elapsed_ms(start: float) -> float:

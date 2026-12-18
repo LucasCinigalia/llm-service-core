@@ -5,6 +5,7 @@ para o formato do seu SDK e traduz a resposta de volta. O resto do código nunca
 """
 
 import json
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal, Self
 
@@ -170,13 +171,104 @@ class StopReason(StrEnum):
 
 
 class Usage(DomainModel):
+    # Total de tokens de entrada PROCESSADOS — inclui os que vieram do cache (D-014).
     input_tokens: int = Field(ge=0)
+    # Saída: inclui os tokens de raciocínio (thinking), que também são cobrados como saída.
     output_tokens: int = Field(ge=0)
+    # Partes de `input_tokens` que passaram pelo cache de prompt (preços diferentes).
+    cache_read_tokens: int = Field(default=0, ge=0)
+    cache_write_tokens: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _cache_is_part_of_input(self) -> Self:
+        if self.cache_read_tokens + self.cache_write_tokens > self.input_tokens:
+            msg = "cache tokens are part of input_tokens and cannot exceed it"
+            raise ValueError(msg)
+        return self
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+    def __add__(self, other: "Usage") -> "Usage":
+        return Usage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
+        )
+
+
+# --- Custo ------------------------------------------------------------------------------------
+# Dinheiro em Decimal, nunca em float: 0.1 + 0.2 == 0.30000000000000004 em float. Somando
+# milhões de requests, o erro de arredondamento vira diferença visível na fatura.
+
+TOKENS_PER_PRICE_UNIT = Decimal(1_000_000)  # preços são publicados por milhão de tokens
+
+
+class TokenPrices(DomainModel):
+    """Preços em USD por milhão de tokens."""
+
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+    cache_write: Decimal = Field(ge=0)  # escrita no cache (TTL de 5 minutos)
+    cache_read: Decimal = Field(ge=0)  # leitura do cache: uma fração do preço de entrada
+
+
+class ModelPricing(DomainModel):
+    standard: TokenPrices
+    # Alguns modelos cobram mais quando o prompt passa de um limite (ex.: Haiku 5.5 > 100K).
+    long_context: TokenPrices | None = None
+    long_context_threshold_tokens: int | None = Field(default=None, ge=1)
+
+    def cost_of(self, usage: Usage) -> "Cost":
+        prices = self.standard
+        if (
+            self.long_context is not None
+            and self.long_context_threshold_tokens is not None
+            and usage.input_tokens > self.long_context_threshold_tokens
+        ):
+            # A decisão é por request e vale para TODOS os tokens dele (inclusive cache).
+            prices = self.long_context
+        regular_input = usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens
+        return Cost(
+            input_usd=regular_input * prices.input / TOKENS_PER_PRICE_UNIT,
+            cache_write_usd=usage.cache_write_tokens * prices.cache_write / TOKENS_PER_PRICE_UNIT,
+            cache_read_usd=usage.cache_read_tokens * prices.cache_read / TOKENS_PER_PRICE_UNIT,
+            output_usd=usage.output_tokens * prices.output / TOKENS_PER_PRICE_UNIT,
+        )
+
+
+class Cost(DomainModel):
+    """Custo estimado de uma chamada, em USD, a partir dos tokens e da tabela de preços."""
+
+    input_usd: Decimal = Field(ge=0)
+    cache_write_usd: Decimal = Field(ge=0)
+    cache_read_usd: Decimal = Field(ge=0)
+    output_usd: Decimal = Field(ge=0)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_usd(self) -> Decimal:
+        return self.input_usd + self.cache_write_usd + self.cache_read_usd + self.output_usd
+
+    @classmethod
+    def zero(cls) -> "Cost":
+        return cls(
+            input_usd=Decimal(0),
+            cache_write_usd=Decimal(0),
+            cache_read_usd=Decimal(0),
+            output_usd=Decimal(0),
+        )
+
+    def __add__(self, other: "Cost") -> "Cost":
+        return Cost(
+            input_usd=self.input_usd + other.input_usd,
+            cache_write_usd=self.cache_write_usd + other.cache_write_usd,
+            cache_read_usd=self.cache_read_usd + other.cache_read_usd,
+            output_usd=self.output_usd + other.output_usd,
+        )
 
 
 class ChatResponse(DomainModel):
@@ -187,6 +279,8 @@ class ChatResponse(DomainModel):
     stop_reason: StopReason
     usage: Usage
     tool_calls: tuple[ToolCall, ...] = ()
+    # Preenchido pelo ChatService a partir da tabela de preços; None se o modelo não tem preço.
+    cost: Cost | None = None
     # Turno bruto do provedor, para reenvio inalterado (ver ProviderState). Nunca exposto na API.
     provider_state: ProviderState | None = None
 

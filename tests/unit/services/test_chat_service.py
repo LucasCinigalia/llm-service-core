@@ -2,7 +2,7 @@ import pytest
 
 from app.core.config import LLMSettings
 from app.core.errors import ExternalServiceError
-from app.domain.llm import ChatRequest, Message, Role
+from app.domain.llm import ChatRequest, Message, Role, StreamCompleted
 from app.infra.llm.fake import FakeLLMProvider
 from app.services.chat import ChatService
 
@@ -96,3 +96,32 @@ async def test_stream_propagates_provider_errors(
 
     with pytest.raises(ExternalServiceError):
         _ = [event async for event in service.stream(make_request())]
+
+
+# --- Custo ------------------------------------------------------------------------------------
+
+
+async def test_attaches_cost_for_models_with_a_price() -> None:
+    service = ChatService(FakeLLMProvider(model="claude-haiku-5-5"), LLMSettings())
+
+    response = await service.chat(make_request())
+
+    assert response.cost is not None
+    assert response.cost.total_usd > 0
+
+
+async def test_cost_is_none_for_models_without_a_price() -> None:
+    service = ChatService(FakeLLMProvider(model="modelo-sem-preco"), LLMSettings())
+
+    response = await service.chat(make_request())
+
+    assert response.cost is None
+
+
+async def test_stream_completed_event_carries_the_cost() -> None:
+    service = ChatService(FakeLLMProvider(model="claude-haiku-5-5"), LLMSettings())
+
+    *_, completed = [event async for event in service.stream(make_request())]
+
+    assert isinstance(completed, StreamCompleted)
+    assert completed.response.cost is not None

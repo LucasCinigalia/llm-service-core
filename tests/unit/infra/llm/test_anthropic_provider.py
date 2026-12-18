@@ -236,6 +236,8 @@ async def test_input_tokens_include_prompt_cache_tokens(provider_factory: Provid
 
     assert response.usage.input_tokens == 10 + 3 + 5
     assert response.usage.output_tokens == 7
+    assert response.usage.cache_write_tokens == 3  # cache_creation_input_tokens
+    assert response.usage.cache_read_tokens == 5  # cache_read_input_tokens
 
 
 async def test_reports_the_model_that_actually_answered(provider_factory: ProviderFactory) -> None:

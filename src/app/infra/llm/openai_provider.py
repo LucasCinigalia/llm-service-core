@@ -223,14 +223,23 @@ class OpenAIProvider:
             model=model,
             provider=self.name,
             stop_reason=stop_reason,
-            usage=Usage(
-                # Na OpenAI, `prompt_tokens` já inclui os tokens em cache e `completion_tokens`
-                # já inclui os de raciocínio — o oposto da convenção da Anthropic.
-                input_tokens=usage.prompt_tokens if usage else 0,
-                output_tokens=usage.completion_tokens if usage else 0,
-            ),
+            usage=_to_usage(usage),
             tool_calls=tool_calls,
         )
+
+
+def _to_usage(usage: CompletionUsage | None) -> Usage:
+    if usage is None:
+        return Usage(input_tokens=0, output_tokens=0)
+    details = usage.prompt_tokens_details
+    # Na OpenAI, `prompt_tokens` já INCLUI os tokens em cache e `completion_tokens` já inclui os
+    # de raciocínio — o oposto da convenção da Anthropic. Só separamos as partes de cache.
+    return Usage(
+        input_tokens=usage.prompt_tokens,
+        output_tokens=usage.completion_tokens,
+        cache_read_tokens=(details.cached_tokens or 0) if details else 0,
+        cache_write_tokens=(details.cache_write_tokens or 0) if details else 0,
+    )
 
 
 def _response_format(request: ChatRequest) -> ResponseFormatJSONSchema | Omit:

@@ -76,7 +76,13 @@ def test_usage_computes_total_tokens_and_serializes_it() -> None:
     usage = Usage(input_tokens=12, output_tokens=30)
 
     assert usage.total_tokens == 42
-    assert usage.model_dump() == {"input_tokens": 12, "output_tokens": 30, "total_tokens": 42}
+    assert usage.model_dump() == {
+        "input_tokens": 12,
+        "output_tokens": 30,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "total_tokens": 42,
+    }
 
 
 def test_usage_rejects_negative_tokens() -> None:

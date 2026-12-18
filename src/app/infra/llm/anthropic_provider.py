@@ -186,18 +186,20 @@ class AnthropicProvider:
             raise LLMProviderError(msg)
 
         usage = message.usage
+        cache_read = usage.cache_read_input_tokens or 0
+        cache_write = usage.cache_creation_input_tokens or 0
         return ChatResponse(
             content=content,
             model=message.model,  # pode ser o modelo de fallback, não o pedido
             provider=self.name,
             stop_reason=stop_reason,
             usage=Usage(
-                # `input_tokens` da Anthropic exclui os tokens lidos/gravados no cache de prompt;
-                # somamos para ter o total processado. O detalhamento de cache vem no commit 16.
-                input_tokens=usage.input_tokens
-                + (usage.cache_creation_input_tokens or 0)
-                + (usage.cache_read_input_tokens or 0),
+                # `input_tokens` da Anthropic EXCLUI os tokens lidos/gravados no cache de prompt;
+                # somamos para ter o total processado (D-014) e guardamos as partes de cache.
+                input_tokens=usage.input_tokens + cache_write + cache_read,
                 output_tokens=usage.output_tokens,
+                cache_read_tokens=cache_read,
+                cache_write_tokens=cache_write,
             ),
             tool_calls=tool_calls,
             # Guardamos o turno INTEIRO (inclusive thinking assinado) para reenviá-lo intacto.

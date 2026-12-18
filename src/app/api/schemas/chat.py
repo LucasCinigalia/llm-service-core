@@ -6,11 +6,12 @@ São separados dos modelos de domínio de propósito:
 - o domínio usa ``tuple`` e objetos imutáveis; a API recebe JSON comum.
 """
 
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.llm import ChatRequest, ChatResponse, Message, Role, StopReason
+from app.domain.llm import ChatRequest, ChatResponse, Cost, Message, Role, StopReason
 
 
 class MessageIn(BaseModel):
@@ -52,6 +53,18 @@ class UsageOut(BaseModel):
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+
+
+class CostOut(BaseModel):
+    """Custo estimado em USD. Valores como texto decimal exato (ex.: "0.000125")."""
+
+    input_usd: Decimal
+    cache_write_usd: Decimal
+    cache_read_usd: Decimal
+    output_usd: Decimal
+    total_usd: Decimal
 
 
 class ChatResponseBody(BaseModel):
@@ -60,6 +73,7 @@ class ChatResponseBody(BaseModel):
     provider: str
     stop_reason: StopReason
     usage: UsageOut
+    cost: CostOut | None  # None quando o modelo não está na tabela de preços
 
     @classmethod
     def from_domain(cls, response: ChatResponse) -> "ChatResponseBody":
@@ -72,8 +86,23 @@ class ChatResponseBody(BaseModel):
                 input_tokens=response.usage.input_tokens,
                 output_tokens=response.usage.output_tokens,
                 total_tokens=response.usage.total_tokens,
+                cache_read_tokens=response.usage.cache_read_tokens,
+                cache_write_tokens=response.usage.cache_write_tokens,
             ),
+            cost=_cost_out(response.cost),
         )
+
+
+def _cost_out(cost: Cost | None) -> CostOut | None:
+    if cost is None:
+        return None
+    return CostOut(
+        input_usd=cost.input_usd,
+        cache_write_usd=cost.cache_write_usd,
+        cache_read_usd=cost.cache_read_usd,
+        output_usd=cost.output_usd,
+        total_usd=cost.total_usd,
+    )
 
 
 class StreamDeltaOut(BaseModel):

@@ -173,3 +173,26 @@ def test_fallback_chain_cannot_repeat_providers(
 
     with pytest.raises(ValidationError, match="must not repeat"):
         make_settings()
+
+
+# --- Preços -----------------------------------------------------------------------------------
+
+
+def test_default_prices_cover_the_claude_models() -> None:
+    prices = make_settings().llm.model_prices
+
+    assert {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"} <= prices.keys()
+    assert prices["claude-haiku-5-5"].long_context_threshold_tokens == 100_000
+
+
+def test_prices_can_be_overridden_as_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "LLM__MODEL_PRICES",
+        '{"gpt-6-luna": {"standard": {"input": "1.5", "output": "6",'
+        ' "cache_write": "0", "cache_read": "0.15"}}}',
+    )
+
+    prices = make_settings().llm.model_prices
+
+    assert set(prices) == {"gpt-6-luna"}  # substitui a tabela padrão por inteiro
+    assert str(prices["gpt-6-luna"].standard.output) == "6"

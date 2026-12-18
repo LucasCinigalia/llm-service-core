@@ -507,3 +507,21 @@ async def test_rate_limit_errors_carry_retry_after(provider_factory: ProviderFac
         await provider.chat(make_request())
 
     assert exc_info.value.retry_after_seconds == 1.5
+
+
+async def test_separates_cached_prompt_tokens(provider_factory: ProviderFactory) -> None:
+    provider, _ = provider_factory(
+        ok(
+            usage={
+                "prompt_tokens": 1000,
+                "completion_tokens": 50,
+                "total_tokens": 1050,
+                "prompt_tokens_details": {"cached_tokens": 800},
+            }
+        )
+    )
+
+    response = await provider.chat(make_request())
+
+    assert response.usage.input_tokens == 1000  # na OpenAI já inclui os 800 do cache
+    assert response.usage.cache_read_tokens == 800

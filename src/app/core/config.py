@@ -7,12 +7,15 @@ Ordem de prioridade (maior vence):
     4. Valores padrão definidos aqui
 """
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.domain.llm import ModelPricing, TokenPrices
 
 
 class Environment(StrEnum):
@@ -27,6 +30,36 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 # Quanto o modelo raciocina antes de responder: menos effort = mais rápido e mais barato.
 AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
 OpenAIReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
+def default_model_prices() -> dict[str, ModelPricing]:
+    """Preços em USD por milhão de tokens.
+
+    Fonte: https://platform.claude.com/docs/en/about-claude/pricing (consultada em 2026-12).
+    Preços mudam: confira a página e sobrescreva com LLM__MODEL_PRICES (JSON) quando preciso.
+    A chave é o nome do modelo ou um prefixo dele (``gpt-6-luna`` casa ``gpt-6-luna-2026-...``).
+    Modelos sem preço aqui (ex.: os da OpenAI) têm custo ``None`` e geram um aviso no log.
+    """
+
+    def prices(input_: str, output: str, cache_write: str, cache_read: str) -> TokenPrices:
+        return TokenPrices(
+            input=Decimal(input_),
+            output=Decimal(output),
+            cache_write=Decimal(cache_write),
+            cache_read=Decimal(cache_read),
+        )
+
+    return {
+        "claude-haiku-5-5": ModelPricing(
+            standard=prices("0.10", "0.50", "0.125", "0.01"),
+            # Prompts acima de 100K tokens: todos os tokens do request pelo preço maior.
+            long_context=prices("0.50", "2.50", "0.625", "0.05"),
+            long_context_threshold_tokens=100_000,
+        ),
+        "claude-sonnet-5-5": ModelPricing(standard=prices("2", "10", "2.50", "0.10")),
+        "claude-opus-5-5": ModelPricing(standard=prices("4", "20", "5", "0.20")),
+        "fake-model": ModelPricing(standard=prices("0", "0", "0", "0")),
+    }
 
 
 class LLMSettings(BaseModel):
@@ -71,6 +104,9 @@ class LLMSettings(BaseModel):
     # Providers de reserva, na ordem, usados quando o principal falha com erro transitório
     # (mesmo depois do retry). Ex.: LLM__FALLBACK_PROVIDERS='["openai"]'
     fallback_providers: list[LLMProviderName] = Field(default_factory=list)
+
+    # Tabela de preços por modelo (ver default_model_prices). Substitui a padrão por inteiro.
+    model_prices: dict[str, ModelPricing] = Field(default_factory=default_model_prices)
 
     @model_validator(mode="after")
     def _validate_providers(self) -> Self:

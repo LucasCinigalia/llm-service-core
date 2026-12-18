@@ -37,7 +37,14 @@ def test_streams_deltas_then_done(client: TestClient, fake_llm: FakeLLMProvider)
     assert done_name == "done"
     assert done["content"] == "Olá, tudo bem?"
     assert done["stop_reason"] == "end_turn"
-    assert set(done["usage"]) == {"input_tokens", "output_tokens", "total_tokens"}
+    assert set(done["usage"]) == {
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+    }
+    assert done["cost"]["total_usd"] == "0"  # o stream também recebe o custo
 
 
 def test_applies_the_same_defaults_as_chat(client: TestClient, fake_llm: FakeLLMProvider) -> None:

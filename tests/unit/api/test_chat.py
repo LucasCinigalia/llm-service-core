@@ -25,7 +25,21 @@ def test_returns_completion_from_the_configured_provider(client: TestClient) -> 
         "model": "fake-model",
         "provider": "fake",
         "stop_reason": "end_turn",
-        "usage": {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+        "usage": {
+            "input_tokens": 1,
+            "output_tokens": 2,
+            "total_tokens": 3,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+        },
+        # O fake tem preço zero na tabela. Decimal vira texto no JSON (exato, sem float).
+        "cost": {
+            "input_usd": "0",
+            "cache_write_usd": "0",
+            "cache_read_usd": "0",
+            "output_usd": "0",
+            "total_usd": "0",
+        },
     }
 
 
