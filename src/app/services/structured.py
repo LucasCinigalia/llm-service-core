@@ -26,6 +26,7 @@ from app.core.errors import StructuredOutputError
 from app.core.logging import get_logger
 from app.domain.llm import ChatRequest, ChatResponse, Message, OutputSchema, Role, StopReason
 from app.services.chat import ChatService
+from app.services.costs import SpendSummary
 from app.services.validation import summarize_validation_error
 
 logger = get_logger(__name__)
@@ -42,6 +43,7 @@ class StructuredResult[T: BaseModel]:
     output: T
     response: ChatResponse  # da tentativa que deu certo (tokens, modelo, stop_reason)
     attempts: int
+    spend: SpendSummary  # uso e custo de TODAS as tentativas, inclusive as que falharam
 
 
 class StructuredOutputService:
@@ -56,10 +58,12 @@ class StructuredOutputService:
         schema = OutputSchema.from_model(output_type)
         current = request.model_copy(update={"output_schema": schema})
         log = logger.bind(schema=schema.name)
+        responses: list[ChatResponse] = []
 
         for attempt in range(1, self._max_attempts + 1):
             response = await self._chat.chat(current)
-            _ensure_complete(response, schema, attempt)
+            responses.append(response)
+            _ensure_complete(response, schema, attempt, SpendSummary.of(responses))
 
             try:
                 output = output_type.model_validate_json(response.content)
@@ -69,20 +73,34 @@ class StructuredOutputService:
                 if attempt == self._max_attempts:
                     msg = "The LLM did not produce output matching the schema."
                     raise StructuredOutputError(
-                        msg, details={"schema": schema.name, "attempts": attempt, "errors": errors}
+                        msg,
+                        details={
+                            "schema": schema.name,
+                            "attempts": attempt,
+                            "errors": errors,
+                            **_spend_details(SpendSummary.of(responses)),
+                        },
                     ) from exc
                 current = _with_repair_turn(current, response, errors)
                 continue
 
-            log.info("structured_output_generated", attempts=attempt)
-            return StructuredResult(output=output, response=response, attempts=attempt)
+            spend = SpendSummary.of(responses)
+            log.info("structured_output_generated", attempts=attempt, **spend.log_fields())
+            return StructuredResult(output=output, response=response, attempts=attempt, spend=spend)
 
         # Inalcançável (o laço sempre retorna ou levanta), mas deixa o mypy e o leitor tranquilos.
         msg = "structured_output_max_attempts must be >= 1"
         raise AssertionError(msg)
 
 
-def _ensure_complete(response: ChatResponse, schema: OutputSchema, attempt: int) -> None:
+def _spend_details(spend: SpendSummary) -> dict[str, object]:
+    """O que já foi gasto, para constar no erro: falhas também custam."""
+    return {"total_cost_usd": str(spend.cost.total_usd) if spend.cost else None}
+
+
+def _ensure_complete(
+    response: ChatResponse, schema: OutputSchema, attempt: int, spend: SpendSummary
+) -> None:
     """Respostas cortadas ou recusadas não são JSON confiável — e tentar corrigir não ajuda."""
     reasons = {
         StopReason.MAX_TOKENS: "The structured output was truncated (max_output_tokens reached).",
@@ -95,6 +113,7 @@ def _ensure_complete(response: ChatResponse, schema: OutputSchema, attempt: int)
                 "schema": schema.name,
                 "attempts": attempt,
                 "stop_reason": response.stop_reason.value,
+                **_spend_details(spend),
             },
         )
 

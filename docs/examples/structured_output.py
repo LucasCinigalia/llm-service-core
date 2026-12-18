@@ -59,7 +59,8 @@ async def main() -> None:
     print(f"prioridade:  {ticket.priority}")
     print(f"resumo:      {ticket.summary}")
     print(f"humano?      {ticket.needs_human}")
-    print(f"tokens:      {result.response.usage.total_tokens}")
+    cost = f"US$ {result.spend.cost.total_usd}" if result.spend.cost else "sem preço configurado"
+    print(f"gasto total: {result.spend.usage.total_tokens} tokens, {cost}")
 
 
 if __name__ == "__main__":

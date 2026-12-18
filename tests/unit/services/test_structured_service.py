@@ -137,3 +137,30 @@ async def test_works_with_the_fake_default_response(fake: FakeLLMProvider) -> No
 
     assert result.output.category == "billing"
     assert result.output.priority == 1
+
+
+# --- Custo total ------------------------------------------------------------------------------
+
+
+async def test_spend_includes_the_failed_attempts() -> None:
+    fake = FakeLLMProvider(
+        ['{"category": "bug", "priority": 9, "summary": "x"}', VALID], model="claude-haiku-5-5"
+    )
+
+    result = await make_service(fake).generate(make_request(), Ticket)
+
+    assert result.spend.calls == 2
+    assert result.response.cost is not None
+    assert result.spend.cost is not None
+    # A resposta final custou menos que o total: a tentativa inválida também foi paga.
+    assert result.spend.cost.total_usd > result.response.cost.total_usd
+    assert result.spend.usage.output_tokens > result.response.usage.output_tokens
+
+
+async def test_failure_reports_what_was_already_spent() -> None:
+    fake = FakeLLMProvider(["inválido", "inválido"], model="claude-haiku-5-5")
+
+    with pytest.raises(StructuredOutputError) as exc_info:
+        await make_service(fake).generate(make_request(), Ticket)
+
+    assert exc_info.value.details["total_cost_usd"] not in (None, "0")

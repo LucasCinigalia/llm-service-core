@@ -159,4 +159,24 @@ async def test_stops_after_max_iterations(fake: FakeLLMProvider, registry: ToolR
     assert exc_info.value.details == {
         "iterations": 3,
         "tools_called": ["get_weather", "get_weather", "get_weather"],
+        "total_cost_usd": "0",  # o fake tem preço zero; com um modelo real, seria o gasto
     }
+
+
+# --- Custo total ------------------------------------------------------------------------------
+
+
+async def test_spend_adds_every_iteration(registry: ToolRegistry) -> None:
+    fake = FakeLLMProvider(model="claude-haiku-5-5")
+    fake.enqueue(
+        fake.tool_call_response("get_weather", city="Paris"),
+        fake.tool_call_response("get_weather", city="Rio", call_id="call_2"),
+        "Paris 20 °C, Rio 30 °C.",
+    )
+
+    result = await make_service(fake).run(REQUEST, registry)
+
+    assert result.spend.calls == result.iterations == 3
+    assert result.spend.cost is not None
+    assert result.response.cost is not None
+    assert result.spend.cost.total_usd > result.response.cost.total_usd
