@@ -19,6 +19,7 @@ from app.core.logging import configure_logging
 from app.domain.llm import ChatRequest, Message, Role
 from app.infra.llm.factory import build_llm_provider
 from app.services.chat import ChatService
+from app.services.prompts import PromptRegistry
 from app.services.structured import StructuredOutputService
 
 
@@ -42,9 +43,13 @@ async def main() -> None:
     provider = build_llm_provider(settings.llm)
     service = StructuredOutputService(ChatService(provider, settings.llm), settings.llm)
     try:
+        # O system prompt vem de um arquivo versionado (src/app/prompts/...), fixado na v2.
+        prompt = PromptRegistry().get("support_ticket_classifier", version=2)
+        system = prompt.render(company="Acme")
         result = await service.generate(
             ChatRequest(
-                system="Você classifica tickets de suporte de um SaaS.",
+                system=system.text,
+                prompt_ref=system.ref,
                 messages=(Message(role=Role.USER, content=TICKET),),
             ),
             SupportTicket,
@@ -53,6 +58,7 @@ async def main() -> None:
         await provider.aclose()
 
     ticket = result.output  # tipo SupportTicket, já validado
+    print(f"prompt:      {system.ref}")
     print(f"provider:    {result.response.provider} ({result.response.model})")
     print(f"tentativas:  {result.attempts}")
     print(f"categoria:   {ticket.category}")

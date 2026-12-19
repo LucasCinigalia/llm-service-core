@@ -144,6 +144,16 @@ class OutputSchema(DomainModel):
         return schema
 
 
+class PromptRef(DomainModel):
+    """Qual prompt versionado gerou o system prompt de um request (rastreabilidade)."""
+
+    name: str
+    version: int = Field(ge=1)
+
+    def __str__(self) -> str:
+        return f"{self.name}@v{self.version}"
+
+
 class ChatRequest(DomainModel):
     """O que a aplicação quer do LLM. Campos ``None`` usam o padrão do provider/configuração."""
 
@@ -158,6 +168,8 @@ class ChatRequest(DomainModel):
     output_schema: OutputSchema | None = None
     # Ferramentas que o modelo pode pedir para chamar nesta rodada.
     tools: tuple[ToolSpec, ...] = ()
+    # Metadado: de qual prompt versionado veio o `system` (os providers não recebem isto).
+    prompt_ref: PromptRef | None = None
 
 
 class StopReason(StrEnum):

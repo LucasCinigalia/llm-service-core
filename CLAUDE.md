@@ -68,7 +68,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 - [x] 16. feat: uso de tokens e custo por request
   - [x] 16a. feat: tokens de cache separados, tabela de preços oficial e custo por chamada
   - [x] 16b. feat(services): custo total em saída estruturada (tentativas) e tool calling (iterações)
-- [ ] 17. feat: prompts versionados como arquivos
+- [x] 17. feat: prompts versionados como arquivos
 - [ ] 18. feat(infra): cache de respostas com Redis
 - [ ] 19. feat: rate limiting
 - [ ] 20. chore: Dockerfile multi-stage + docker-compose

@@ -22,6 +22,7 @@ from app.domain.ports import LLMProvider
 from app.infra.llm.factory import build_llm_provider
 from app.infra.llm.fake import FakeLLMProvider
 from app.services.chat import ChatService
+from app.services.prompts import PromptRegistry
 from app.services.tool_calling import ToolCallingService
 from app.services.tools import Tool, ToolError, ToolRegistry
 
@@ -88,10 +89,12 @@ async def main() -> None:
         timeout_seconds=settings.llm.tool_timeout_seconds,
     )
     service = ToolCallingService(ChatService(provider, settings.llm), settings.llm)
+    system = PromptRegistry().get("support_assistant", version=1).render(store="Loja Exemplo")
     try:
         result = await service.run(
             ChatRequest(
-                system="Você é o assistente de suporte de uma loja. Use as ferramentas.",
+                system=system.text,
+                prompt_ref=system.ref,
                 messages=(Message(role=Role.USER, content=QUESTION),),
             ),
             registry,

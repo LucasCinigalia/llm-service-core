@@ -5,9 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.middleware import REQUEST_ID_HEADER
+from app.core.config import LLMSettings
 from app.core.errors import ExternalServiceError
-from app.domain.llm import Role
+from app.domain.llm import ChatRequest, Message, PromptRef, Role
 from app.infra.llm.fake import FakeLLMProvider
+from app.services.chat import ChatService
 
 LogReader = Callable[[], list[dict[str, Any]]]  # tipo da fixture `logs` (conftest.py)
 
@@ -140,3 +142,20 @@ def test_logs_provider_failures(
     [failed] = [r for r in logs() if r["event"] == "llm_request_failed"]
     assert failed["error_code"] == "external_service_error"
     assert failed["provider"] == "fake"
+
+
+async def test_logs_the_prompt_version_of_each_call(
+    fake_llm: FakeLLMProvider, logs: LogReader
+) -> None:
+    logs()
+    request = ChatRequest(
+        messages=(Message(role=Role.USER, content="oi"),),
+        system="Você atende a Acme.",
+        prompt_ref=PromptRef(name="greeting", version=2),
+    )
+
+    await ChatService(fake_llm, LLMSettings()).chat(request)
+
+    [completed] = [r for r in logs() if r["event"] == "llm_request_completed"]
+    assert completed["prompt"] == "greeting@v2"
+    assert fake_llm.requests[0].system == "Você atende a Acme."

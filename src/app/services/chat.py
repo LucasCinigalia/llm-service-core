@@ -36,7 +36,7 @@ class ChatService:
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
         request = self._apply_defaults(request)
-        log = logger.bind(provider=self._provider.name, requested_model=request.model)
+        log = self._logger_for(request)
 
         start = time.perf_counter()
         try:
@@ -66,7 +66,7 @@ class ChatService:
         latência total, e registra se o stream terminou, falhou ou foi abandonado pelo cliente.
         """
         request = self._apply_defaults(request)
-        log = logger.bind(provider=self._provider.name, requested_model=request.model)
+        log = self._logger_for(request)
 
         start = time.perf_counter()
         ttft_ms: float | None = None
@@ -113,6 +113,16 @@ class ChatService:
         )
         if response.stop_reason is StopReason.MAX_TOKENS:
             log.warning("llm_response_truncated", max_output_tokens=request.max_output_tokens)
+
+    def _logger_for(self, request: ChatRequest) -> BoundLogger:
+        # `prompt` = qual versão de prompt gerou esta chamada (ex.: "support_assistant@v1").
+        # Com ele, dá para comparar custo, latência e qualidade entre versões de um prompt.
+        log: BoundLogger = logger.bind(
+            provider=self._provider.name,
+            requested_model=request.model,
+            prompt=str(request.prompt_ref) if request.prompt_ref else None,
+        )
+        return log
 
     def _with_cost(self, response: ChatResponse, log: BoundLogger) -> ChatResponse:
         cost = self._costs.cost_of(response)

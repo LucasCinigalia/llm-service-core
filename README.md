@@ -100,3 +100,15 @@ LLM__DEFAULT_PROVIDER=anthropic
 LLM__FALLBACK_PROVIDERS=["openai"]   # Fallback(Retrying(anthropic), Retrying(openai))
 LLM__RETRY_MAX_ATTEMPTS=3
 ```
+
+## Prompts versionados
+
+System prompts vivem em arquivos (`src/app/prompts/<nome>/v<N>.md`), com metadados e variáveis
+validados quando a aplicação sobe. Cada chamada registra a versão usada (`prompt=nome@vN` nos logs):
+
+```python
+system = PromptRegistry().get("support_assistant", version=1).render(store="Loja Exemplo")
+ChatRequest(system=system.text, prompt_ref=system.ref, messages=(...))
+```
+
+Convenções em [`src/app/prompts/README.md`](src/app/prompts/README.md).
