@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.domain.llm import (
     ChatRequest,
     ChatResponse,
+    Cost,
     StopReason,
     StreamCompleted,
     StreamEvent,
@@ -125,6 +126,9 @@ class ChatService:
         return log
 
     def _with_cost(self, response: ChatResponse, log: BoundLogger) -> ChatResponse:
+        if response.cache_hit:
+            # Resposta do cache: os tokens são os da chamada original, mas ninguém pagou agora.
+            return response.model_copy(update={"cost": Cost.zero()})
         cost = self._costs.cost_of(response)
         if cost is None:
             # Sem preço não há custo: melhor avisar do que reportar US$ 0 em silêncio.
@@ -145,6 +149,7 @@ def _usage_fields(response: ChatResponse) -> dict[str, object]:
         "model": response.model,
         "responded_by": response.provider,  # com fallback, pode não ser o provider principal
         "stop_reason": response.stop_reason,
+        "cache_hit": response.cache_hit,
         "input_tokens": usage.input_tokens,
         "output_tokens": usage.output_tokens,
         "cache_read_tokens": usage.cache_read_tokens,

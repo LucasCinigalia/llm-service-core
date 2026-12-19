@@ -52,6 +52,7 @@ LLM__OPENAI_BASE_URL=http://localhost:11434/v1   # opcional, ex.: Ollama
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health` | Liveness |
+| `GET` | `/health/ready` | Readiness (`ok` / `degraded` quando o cache está fora) |
 | `POST` | `/v1/chat` | Resposta completa (JSON) |
 | `POST` | `/v1/chat/stream` | Resposta aos poucos via Server-Sent Events (`delta`*, `done` ou `error`) |
 
@@ -112,3 +113,13 @@ ChatRequest(system=system.text, prompt_ref=system.ref, messages=(...))
 ```
 
 Convenções em [`src/app/prompts/README.md`](src/app/prompts/README.md).
+
+## Cache de respostas
+
+Requests idênticos (sem ferramentas) podem ser respondidos do cache: custo zero e milissegundos
+de latência. Se o Redis cair, a aplicação segue sem cache (`/health/ready` mostra `degraded`).
+
+```bash
+make up                      # sobe o Redis (docker compose)
+CACHE__BACKEND=redis make dev
+```

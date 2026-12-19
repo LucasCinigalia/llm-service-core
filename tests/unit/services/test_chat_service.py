@@ -2,7 +2,15 @@ import pytest
 
 from app.core.config import LLMSettings
 from app.core.errors import ExternalServiceError
-from app.domain.llm import ChatRequest, Message, Role, StreamCompleted
+from app.domain.llm import (
+    ChatRequest,
+    ChatResponse,
+    Message,
+    Role,
+    StopReason,
+    StreamCompleted,
+    Usage,
+)
 from app.infra.llm.fake import FakeLLMProvider
 from app.services.chat import ChatService
 
@@ -125,3 +133,21 @@ async def test_stream_completed_event_carries_the_cost() -> None:
 
     assert isinstance(completed, StreamCompleted)
     assert completed.response.cost is not None
+
+
+async def test_cache_hits_cost_nothing() -> None:
+    cached = ChatResponse(
+        content="billing",
+        model="claude-haiku-5-5",
+        provider="anthropic",
+        stop_reason=StopReason.END_TURN,
+        usage=Usage(input_tokens=5000, output_tokens=500),
+        cache_hit=True,
+    )
+    service = ChatService(FakeLLMProvider([cached]), LLMSettings())
+
+    response = await service.chat(make_request())
+
+    assert response.cost is not None
+    assert response.cost.total_usd == 0  # os tokens são da chamada original; agora, nada pago
+    assert response.usage.input_tokens == 5000

@@ -2,8 +2,10 @@
 
 É o único lugar que conhece *todos* os adapters e decorators. A composição final é::
 
-    Fallback( Retrying(principal), Retrying(reserva 1), ... )   # com LLM__FALLBACK_PROVIDERS
-    Retrying(principal)                                         # sem fallback
+    Caching( Fallback( Retrying(principal), Retrying(reserva 1), ... ) )
+
+O cache (se configurado) fica por FORA: um acerto não passa por retry/fallback nem chama
+ninguém. Sem LLM__FALLBACK_PROVIDERS não há Fallback; com CACHE__BACKEND=none não há Caching.
 
 Cada provider esgota as próprias retentativas antes de passar a vez ao próximo.
 
@@ -11,9 +13,10 @@ Adicionar um provider novo = criar o adapter e registrar em ``build_base_provide
 service ou rota muda.
 """
 
-from app.core.config import LLMProviderName, LLMSettings
-from app.domain.ports import LLMProvider
+from app.core.config import CacheSettings, LLMProviderName, LLMSettings
+from app.domain.ports import Cache, LLMProvider
 from app.infra.llm.anthropic_provider import AnthropicProvider
+from app.infra.llm.caching import CachingLLMProvider
 from app.infra.llm.fake import FakeLLMProvider
 from app.infra.llm.fallback import FallbackLLMProvider
 from app.infra.llm.openai_provider import OpenAIProvider
@@ -24,13 +27,36 @@ class ProviderNotAvailableError(RuntimeError):
     """Erro de configuração: o provider pedido não pode ser construído."""
 
 
-def build_llm_provider(settings: LLMSettings) -> LLMProvider:
+def build_llm_provider(
+    settings: LLMSettings,
+    *,
+    cache: Cache | None = None,
+    cache_settings: CacheSettings | None = None,
+) -> LLMProvider:
     """O provider que a aplicação usa: os adapters configurados, embrulhados nos decorators."""
     chain = [settings.default_provider, *settings.fallback_providers]
     providers = [_with_retry(build_base_provider(name, settings), settings) for name in chain]
-    if len(providers) == 1:
-        return providers[0]
-    return FallbackLLMProvider(providers)
+    provider = providers[0] if len(providers) == 1 else FallbackLLMProvider(providers)
+    if cache is None:
+        return provider
+    cache_settings = cache_settings or CacheSettings()
+    return CachingLLMProvider(
+        provider,
+        cache,
+        ttl_seconds=cache_settings.ttl_seconds,
+        key_prefix=cache_settings.key_prefix,
+        namespace=_cache_namespace(chain, settings),
+    )
+
+
+def _cache_namespace(chain: list[LLMProviderName], settings: LLMSettings) -> str:
+    """O que muda a resposta sem estar no request: providers, modelos padrão e effort."""
+    parts = {
+        "anthropic": f"anthropic:{settings.anthropic_model}:effort={settings.anthropic_effort}",
+        "openai": f"openai:{settings.openai_model}:effort={settings.openai_reasoning_effort}",
+        "fake": "fake",
+    }
+    return "|".join(parts[name] for name in chain)
 
 
 def _with_retry(provider: LLMProvider, settings: LLMSettings) -> LLMProvider:

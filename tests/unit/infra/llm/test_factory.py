@@ -2,7 +2,10 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import LLMSettings
+from app.domain.llm import ChatRequest, Message, Role
+from app.infra.cache.memory import InMemoryCache
 from app.infra.llm.anthropic_provider import AnthropicProvider
+from app.infra.llm.caching import CachingLLMProvider
 from app.infra.llm.factory import (
     ProviderNotAvailableError,
     build_base_provider,
@@ -74,3 +77,33 @@ async def test_composes_fallback_of_retrying_providers() -> None:
     assert isinstance(backup.inner, OpenAIProvider)
     assert provider.name == "fallback(anthropic,openai)"
     await provider.aclose()
+
+
+async def test_wraps_everything_in_the_cache_when_one_is_given() -> None:
+    settings = LLMSettings(
+        default_provider="anthropic",
+        anthropic_api_key=SecretStr("sk-ant"),
+        anthropic_effort="low",
+    )
+
+    provider = build_llm_provider(settings, cache=InMemoryCache())
+
+    # Caching( Retrying(anthropic) )
+    assert isinstance(provider, CachingLLMProvider)
+    assert isinstance(provider.inner, RetryingLLMProvider)
+    assert isinstance(provider.inner.inner, AnthropicProvider)
+    await provider.aclose()
+
+
+def test_cache_namespace_follows_the_configuration() -> None:
+    def key_for(**overrides: object) -> str:
+        settings = LLMSettings(
+            default_provider="anthropic", anthropic_api_key=SecretStr("sk-ant"), **overrides
+        )
+        provider = build_llm_provider(settings, cache=InMemoryCache())
+        assert isinstance(provider, CachingLLMProvider)
+        return provider.cache_key(ChatRequest(messages=(Message(role=Role.USER, content="x"),)))
+
+    # Trocar o modelo/effort padrão não pode servir respostas geradas com a configuração antiga.
+    assert key_for() == key_for()
+    assert key_for() != key_for(anthropic_effort="high")

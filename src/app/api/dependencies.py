@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from app.core.config import Settings
-from app.domain.ports import LLMProvider
+from app.domain.ports import Cache, LLMProvider
 from app.services.chat import ChatService
 
 
@@ -35,3 +35,11 @@ def get_chat_service(provider: LLMProviderDep, settings: SettingsDep) -> ChatSer
 
 
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+
+
+def get_cache(request: Request) -> Cache | None:
+    cache: Cache | None = request.app.state.cache
+    return cache
+
+
+CacheDep = Annotated[Cache | None, Depends(get_cache)]

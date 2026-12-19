@@ -16,7 +16,8 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.routes import chat, chat_stream, health
 from app.core.config import Environment, Settings, get_settings
 from app.core.logging import configure_logging, get_logger
-from app.domain.ports import LLMProvider
+from app.domain.ports import Cache, LLMProvider
+from app.infra.cache.factory import build_cache
 from app.infra.llm.factory import build_llm_provider
 
 logger = get_logger(__name__)
@@ -34,6 +35,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     yield
     await app.state.llm_provider.aclose()
+    if app.state.cache is not None:
+        await app.state.cache.aclose()
     logger.info("app_stopped")
 
 
@@ -41,11 +44,12 @@ def create_app(
     settings: Settings | None = None,
     *,
     llm_provider: LLMProvider | None = None,
+    cache: Cache | None = None,
 ) -> FastAPI:
     """Monta a aplicação (composition root).
 
-    ``llm_provider`` permite injetar um provider pronto — usado nos testes com o fake programado.
-    Sem ele, o provider é escolhido pela configuração (``LLM__DEFAULT_PROVIDER``).
+    ``llm_provider`` e ``cache`` permitem injetar instâncias prontas — usado nos testes. Sem eles,
+    tudo vem da configuração (``LLM__DEFAULT_PROVIDER``, ``CACHE__BACKEND``).
     """
     settings = settings or get_settings()
     configure_logging(settings.log_level, json_logs=settings.json_logs, service=settings.app_name)
@@ -61,7 +65,10 @@ def create_app(
         openapi_url=None if is_production else "/openapi.json",
     )
     app.state.settings = settings
-    app.state.llm_provider = llm_provider or build_llm_provider(settings.llm)
+    app.state.cache = cache if cache is not None else build_cache(settings.cache)
+    app.state.llm_provider = llm_provider or build_llm_provider(
+        settings.llm, cache=app.state.cache, cache_settings=settings.cache
+    )
 
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)

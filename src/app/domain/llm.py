@@ -293,6 +293,8 @@ class ChatResponse(DomainModel):
     tool_calls: tuple[ToolCall, ...] = ()
     # Preenchido pelo ChatService a partir da tabela de preços; None se o modelo não tem preço.
     cost: Cost | None = None
+    # Veio do cache de respostas (nenhuma chamada ao provider foi feita, nada foi cobrado).
+    cache_hit: bool = False
     # Turno bruto do provedor, para reenvio inalterado (ver ProviderState). Nunca exposto na API.
     provider_state: ProviderState | None = None
 
