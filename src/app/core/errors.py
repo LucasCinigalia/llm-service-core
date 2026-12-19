@@ -98,3 +98,10 @@ class ToolLoopLimitError(AppError):
     """O modelo continuou pedindo ferramentas além do limite de iterações configurado."""
 
     code = "tool_loop_limit_exceeded"
+
+
+class CacheUnavailableError(ExternalServiceError):
+    """O cache (ex.: Redis) não respondeu. Em geral a aplicação segue sem cache."""
+
+    code = "cache_unavailable"
+    retryable = True

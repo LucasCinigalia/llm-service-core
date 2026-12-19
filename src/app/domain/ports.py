@@ -34,3 +34,24 @@ class LLMProvider(Protocol):
     async def aclose(self) -> None:
         """Libera recursos (conexões HTTP). Chamado no shutdown da aplicação."""
         ...
+
+
+class Cache(Protocol):
+    """Armazenamento chave → valor (texto) com expiração. Implementações: memória, Redis.
+
+    Falhas de acesso levantam ``CacheUnavailableError``; quem usa decide se segue sem cache.
+    """
+
+    async def get(self, key: str) -> str | None:
+        """O valor da chave, ou ``None`` se não existir (ou tiver expirado)."""
+        ...
+
+    async def set(self, key: str, value: str, *, ttl_seconds: int) -> None:
+        """Grava o valor; ele expira sozinho depois de ``ttl_seconds``."""
+        ...
+
+    async def ping(self) -> bool:
+        """O cache está acessível? Usado pelo health check de readiness."""
+        ...
+
+    async def aclose(self) -> None: ...

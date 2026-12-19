@@ -134,6 +134,21 @@ class LLMSettings(BaseModel):
             raise ValueError(msg)
 
 
+CacheBackend = Literal["none", "memory", "redis"]
+
+
+class CacheSettings(BaseModel):
+    """Cache de respostas (variáveis com prefixo ``CACHE__``)."""
+
+    # none: desligado | memory: no processo (dev/testes) | redis: compartilhado (produção)
+    backend: CacheBackend = "none"
+    redis_url: str = "redis://localhost:6379/0"
+    ttl_seconds: int = Field(default=3600, ge=1, le=7 * 24 * 3600)
+    # Prefixo das chaves: isola de outros dados no mesmo Redis. O "v1" permite invalidar TODO
+    # o cache de uma vez mudando para "v2" (ex.: depois de mudar o formato das entradas).
+    key_prefix: str = "llm-cache:v1:"
+
+
 class Settings(BaseSettings):
     """Configuração raiz. Cada grupo aninhado vira um prefixo: ``LLM__DEFAULT_PROVIDER``."""
 
@@ -150,6 +165,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
 
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
 
     @property
     def json_logs(self) -> bool:

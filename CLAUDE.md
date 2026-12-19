@@ -70,6 +70,8 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 16b. feat(services): custo total em saída estruturada (tentativas) e tool calling (iterações)
 - [x] 17. feat: prompts versionados como arquivos
 - [ ] 18. feat(infra): cache de respostas com Redis
+  - [x] 18a. feat(infra): port `Cache` + adapters memória/Redis + docker-compose (Redis) + contrato
+  - [ ] 18b. feat(infra): `CachingLLMProvider` + `/health/ready`
 - [ ] 19. feat: rate limiting
 - [ ] 20. chore: Dockerfile multi-stage + docker-compose
 - [ ] 21. ci: GitHub Actions (lint, types, testes)
@@ -81,6 +83,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 ```bash
 make install    # uv sync + instala hooks do pre-commit
 make dev        # API com auto-reload em http://localhost:8000 (/docs)
+make up / down  # sobe/derruba o Redis (docker compose)
 make lint       # ruff check + ruff format --check
 make format     # corrige e formata
 make typecheck  # mypy strict
@@ -88,5 +91,8 @@ make test       # pytest
 make cov        # pytest com cobertura
 make check      # lint + typecheck + test (o mesmo que o CI)
 ```
+
+Testes `integration` (Redis real em `REDIS_URL`, padrão `redis://localhost:6379/15`) são
+pulados automaticamente quando não há Redis acessível.
 
 Dependências: `uv add <pkg>` (produção) / `uv add --dev <pkg>` (desenvolvimento).

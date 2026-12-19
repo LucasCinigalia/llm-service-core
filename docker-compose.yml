@@ -1,0 +1,16 @@
+# Serviços de apoio para desenvolvimento local. A API entra aqui no commit 20 (Dockerfile).
+#   make up    → sobe o Redis
+#   make down  → derruba
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    # Configuração de CACHE: limite de memória e descarte das chaves menos usadas (LRU)
+    # quando o limite é atingido — em vez de recusar escritas.
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
