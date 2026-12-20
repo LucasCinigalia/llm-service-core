@@ -73,6 +73,8 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 18a. feat(infra): port `Cache` + adapters memória/Redis + docker-compose (Redis) + contrato
   - [x] 18b. feat(infra): `CachingLLMProvider` + `/health/ready`
 - [ ] 19. feat: rate limiting
+  - [x] 19a. feat(infra): port `RateLimiter` + janela deslizante (função pura) + adapters memória/Redis + contrato
+  - [ ] 19b. feat(api): middleware de rate limiting (429, `Retry-After`, headers `RateLimit-*`)
 - [ ] 20. chore: Dockerfile multi-stage + docker-compose
 - [ ] 21. ci: GitHub Actions (lint, types, testes)
 - [ ] 22. docs: README completo, diagrama, ADRs, "como adaptar"

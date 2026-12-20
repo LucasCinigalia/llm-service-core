@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator
 from typing import Protocol
 
 from app.domain.llm import ChatRequest, ChatResponse, StreamEvent
+from app.domain.rate_limit import RateLimitDecision
 
 
 class LLMProvider(Protocol):
@@ -52,6 +53,16 @@ class Cache(Protocol):
 
     async def ping(self) -> bool:
         """O cache está acessível? Usado pelo health check de readiness."""
+        ...
+
+    async def aclose(self) -> None: ...
+
+
+class RateLimiter(Protocol):
+    """Conta requisições por chave (ex.: cliente) numa janela de tempo e decide se passam."""
+
+    async def hit(self, key: str, *, limit: int, window_seconds: int) -> RateLimitDecision:
+        """Registra uma requisição para ``key`` e diz se ela está dentro do limite."""
         ...
 
     async def aclose(self) -> None: ...
