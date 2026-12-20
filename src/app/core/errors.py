@@ -105,3 +105,9 @@ class CacheUnavailableError(ExternalServiceError):
 
     code = "cache_unavailable"
     retryable = True
+
+
+class RateLimitExceededError(AppError):
+    """O CLIENTE da nossa API passou do limite de requisições (vira HTTP 429)."""
+
+    code = "rate_limited"

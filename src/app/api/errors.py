@@ -5,6 +5,7 @@ Todo erro da API segue o mesmo contrato::
     {"error": {"code": "not_found", "message": "...", "request_id": "...", "details": {}}}
 """
 
+import math
 from http import HTTPStatus
 from typing import Any
 
@@ -24,6 +25,7 @@ from app.core.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
     NotFoundError,
+    RateLimitExceededError,
 )
 from app.core.logging import get_logger
 
@@ -37,6 +39,7 @@ STATUS_BY_ERROR: dict[type[AppError], HTTPStatus] = {
     LLMTimeoutError: HTTPStatus.GATEWAY_TIMEOUT,
     LLMRateLimitError: HTTPStatus.SERVICE_UNAVAILABLE,
     LLMUnavailableError: HTTPStatus.SERVICE_UNAVAILABLE,
+    RateLimitExceededError: HTTPStatus.TOO_MANY_REQUESTS,
     AppError: HTTPStatus.INTERNAL_SERVER_ERROR,
 }
 
@@ -53,7 +56,12 @@ class ErrorResponse(BaseModel):
 
 
 def error_response(
-    status_code: int, code: str, message: str, details: dict[str, Any] | None = None
+    status_code: int,
+    code: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+    *,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     request_id = structlog.contextvars.get_contextvars().get("request_id")
     body = ErrorResponse(
@@ -61,7 +69,17 @@ def error_response(
     )
     # int(): HTTPStatus é um IntEnum; sem a conversão, ele "vaza" para logs como
     # <HTTPStatus.NOT_FOUND: 404> em vez de 404.
-    return JSONResponse(status_code=int(status_code), content=body.model_dump())
+    return JSONResponse(status_code=int(status_code), content=body.model_dump(), headers=headers)
+
+
+def retry_after_header(seconds: float | None) -> dict[str, str]:
+    """``Retry-After`` em segundos inteiros, arredondado PARA CIMA (nunca menos que 1).
+
+    Arredondar para baixo faria o cliente voltar cedo demais e levar outro 429.
+    """
+    if seconds is None:
+        return {}
+    return {"Retry-After": str(max(1, math.ceil(seconds)))}
 
 
 def status_for(exc: AppError) -> HTTPStatus:
@@ -84,7 +102,14 @@ async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
     status = status_for(exc)
     log = logger.error if status >= HTTPStatus.INTERNAL_SERVER_ERROR else logger.warning
     log("app_error", code=exc.code, status_code=status.value, error_message=exc.message)
-    return error_response(status, exc.code, exc.message, exc.details)
+    # Qualquer erro que saiba quanto esperar (429 nosso, 503 de rate limit do provider) avisa.
+    return error_response(
+        status,
+        exc.code,
+        exc.message,
+        exc.details,
+        headers=retry_after_header(exc.retry_after_seconds),
+    )
 
 
 async def handle_http_exception(_request: Request, exc: Exception) -> JSONResponse:

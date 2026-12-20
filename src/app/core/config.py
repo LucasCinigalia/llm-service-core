@@ -149,6 +149,25 @@ class CacheSettings(BaseModel):
     key_prefix: str = "llm-cache:v1:"
 
 
+RateLimitBackend = Literal["memory", "redis"]
+
+
+class RateLimitSettings(BaseModel):
+    """Rate limiting das rotas da API (variáveis com prefixo ``RATE_LIMIT__``)."""
+
+    enabled: bool = False
+    backend: RateLimitBackend = "memory"  # memory: só dev/1 réplica; redis: produção
+    redis_url: str = "redis://localhost:6379/0"
+    requests: int = Field(default=60, ge=1)  # requisições permitidas...
+    window_seconds: int = Field(default=60, ge=1, le=86_400)  # ...por janela deslizante
+    path_prefix: str = "/v1/"  # só estas rotas são limitadas (health checks ficam de fora)
+    # Identificação do cliente: o valor deste header (ex.: "X-API-Key"), se presente; senão o IP.
+    client_id_header: str | None = None
+    # Só ligue atrás de um proxy/load balancer CONFIÁVEL, que sobrescreve este header.
+    # Sem isso, qualquer cliente inventa um X-Forwarded-For e foge do limite.
+    trust_forwarded_for: bool = False
+
+
 class Settings(BaseSettings):
     """Configuração raiz. Cada grupo aninhado vira um prefixo: ``LLM__DEFAULT_PROVIDER``."""
 
@@ -166,6 +185,7 @@ class Settings(BaseSettings):
 
     llm: LLMSettings = Field(default_factory=LLMSettings)
     cache: CacheSettings = Field(default_factory=CacheSettings)
+    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
 
     @property
     def json_logs(self) -> bool:

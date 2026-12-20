@@ -123,3 +123,15 @@ de latência. Se o Redis cair, a aplicação segue sem cache (`/health/ready` mo
 make up                      # sobe o Redis (docker compose)
 CACHE__BACKEND=redis make dev
 ```
+
+## Rate limiting
+
+Limite de requisições por cliente nas rotas `/v1/` (janela deslizante). Acima do limite: **429**
+com `Retry-After`; toda resposta traz `RateLimit-Limit`, `RateLimit-Remaining` e `RateLimit-Reset`.
+
+```bash
+RATE_LIMIT__ENABLED=true
+RATE_LIMIT__BACKEND=redis            # limite compartilhado entre réplicas
+RATE_LIMIT__REQUESTS=60              # por janela de RATE_LIMIT__WINDOW_SECONDS (60)
+RATE_LIMIT__CLIENT_ID_HEADER=X-API-Key   # sem isso, limita por IP
+```
