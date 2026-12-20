@@ -97,4 +97,6 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
+# Piso de cobertura (linhas + branches): `make cov` e o CI falham abaixo disso.
+fail_under = 95
 skip_covered = true

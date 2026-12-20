@@ -1,6 +1,5 @@
 """Contrato do port ``RateLimiter``: memória, fakeredis e Redis real (``integration``)."""
 
-import os
 import uuid
 from collections.abc import AsyncIterator
 
@@ -10,8 +9,7 @@ import pytest
 from app.domain.ports import RateLimiter
 from app.infra.ratelimit.memory import InMemoryRateLimiter
 from app.infra.ratelimit.redis_limiter import RedisRateLimiter
-
-REAL_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/15")
+from integration_support import REDIS_URL, service_unavailable
 
 
 class Clock:
@@ -41,14 +39,12 @@ async def limiter(request: pytest.FixtureRequest, clock: Clock) -> AsyncIterator
             client = fakeredis.FakeAsyncRedis(decode_responses=True)
             implementation = RedisRateLimiter(client, key_prefix=prefix, clock=clock)
         case _:
-            implementation = RedisRateLimiter.from_url(
-                REAL_REDIS_URL, key_prefix=prefix, clock=clock
-            )
+            implementation = RedisRateLimiter.from_url(REDIS_URL, key_prefix=prefix, clock=clock)
             try:
                 await implementation.hit("ping", limit=1, window_seconds=60)
             except Exception:
                 await implementation.aclose()
-                pytest.skip(f"no Redis reachable at {REAL_REDIS_URL}")
+                service_unavailable(f"no Redis reachable at {REDIS_URL}")
     yield implementation
     await implementation.aclose()
 

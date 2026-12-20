@@ -6,7 +6,6 @@
   Marcado como ``integration``: é pulado se não houver Redis acessível.
 """
 
-import os
 from collections.abc import AsyncIterator
 
 import fakeredis
@@ -15,15 +14,14 @@ import pytest
 from app.domain.ports import Cache
 from app.infra.cache.memory import InMemoryCache
 from app.infra.cache.redis_cache import RedisCache
-
-REAL_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/15")
+from integration_support import REDIS_URL, service_unavailable
 
 
 async def _real_redis() -> RedisCache:
-    cache = RedisCache.from_url(REAL_REDIS_URL)
+    cache = RedisCache.from_url(REDIS_URL)
     if not await cache.ping():
         await cache.aclose()
-        pytest.skip(f"no Redis reachable at {REAL_REDIS_URL}")
+        service_unavailable(f"no Redis reachable at {REDIS_URL}")
     return cache
 
 

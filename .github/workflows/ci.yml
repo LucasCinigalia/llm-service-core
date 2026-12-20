@@ -1,0 +1,121 @@
+# Integração contínua: todo push na main e todo pull request passam pelos mesmos portões
+# que o `make check` local — lint, tipos, testes (com Redis de verdade) — e pelo build da imagem.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # botão "Run workflow" na aba Actions
+
+# Um push novo no mesmo branch/PR cancela a execução anterior (ninguém quer o resultado velho).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Menor privilégio: o token do workflow só lê o repositório.
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  quality:
+    name: Lint & types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      # --locked: falha se o uv.lock estiver desatualizado em relação ao pyproject.toml.
+      - run: uv sync --locked
+
+      - name: Lint (ruff check + format --check)
+        run: make lint
+
+      - name: Types (mypy strict)
+        run: make typecheck
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # uma versão falhar não esconde o resultado da outra
+      matrix:
+        python-version: ["3.12", "3.13"] # o mínimo suportado (requires-python) e a de dev
+
+    # Redis de verdade para os testes `integration` (contratos de cache e rate limiter).
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    env:
+      REDIS_URL: redis://localhost:6379/15
+      # Aqui o Redis TEM que existir: teste de integração pulado vira falha.
+      REQUIRE_INTEGRATION: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      - run: uv sync --locked
+
+      - name: Tests + coverage (piso em pyproject.toml)
+        run: make cov
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Só o build (sem push): garante que o Dockerfile não quebrou. As camadas ficam no
+      # cache do GitHub Actions (type=gha), então builds sem mudança de deps são rápidos.
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: llm-service-core:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Smoke test: a imagem sobe e o /health responde.
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 8000:8000 llm-service-core:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8000/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1

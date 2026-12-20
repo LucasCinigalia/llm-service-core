@@ -76,7 +76,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 19a. feat(infra): port `RateLimiter` + janela deslizante (função pura) + adapters memória/Redis + contrato
   - [x] 19b. feat(api): middleware de rate limiting (429, `Retry-After`, headers `RateLimit-*`)
 - [x] 20. chore: Dockerfile multi-stage + docker-compose
-- [ ] 21. ci: GitHub Actions (lint, types, testes)
+- [x] 21. ci: GitHub Actions (lint, types, testes)
 - [ ] 22. docs: README completo, diagrama, ADRs, "como adaptar"
 - [ ] 23. chore: transformar em template Copier
 
@@ -92,11 +92,12 @@ make lint       # ruff check + ruff format --check
 make format     # corrige e formata
 make typecheck  # mypy strict
 make test       # pytest
-make cov        # pytest com cobertura
+make cov        # pytest com cobertura (mínimo de 95%)
 make check      # lint + typecheck + test (o mesmo que o CI)
 ```
 
 Testes `integration` (Redis real em `REDIS_URL`, padrão `redis://localhost:6379/15`) são
-pulados automaticamente quando não há Redis acessível.
+pulados automaticamente quando não há Redis acessível — exceto com `REQUIRE_INTEGRATION=1`
+(usado no CI), em que viram falha.
 
 Dependências: `uv add <pkg>` (produção) / `uv add --dev <pkg>` (desenvolvimento).

@@ -1,0 +1,23 @@
+# Atualizações automáticas de versão via pull request — cada PR passa pelo CI antes do merge.
+version: 2
+updates:
+  # Versões das actions usadas nos workflows (actions/checkout@v7 → v8 ...).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Dependências Python (pyproject.toml + uv.lock), agrupadas num PR por semana.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  # Imagens base do Dockerfile (python:3.13-slim, uv).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

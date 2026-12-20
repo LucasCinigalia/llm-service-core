@@ -1,5 +1,7 @@
 # llm-service-core
 
+[![CI](https://github.com/LucasCinigalia/llm-service-core/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasCinigalia/llm-service-core/actions/workflows/ci.yml)
+
 Fundação reutilizável para serviços baseados em LLMs — Projeto 0 da série de boilerplates
 descrita no repositório central
 [`ai-engineering-roadmap`](https://github.com/LucasCinigalia/ai-engineering-roadmap).
@@ -149,3 +151,16 @@ make image                   # só o build: llm-service-core:local
 
 Na stack, a API lê o `.env` (se existir) e usa o Redis do compose para cache e rate limiting.
 Variáveis exportadas no shell **não** chegam ao container: configure pelo `.env`.
+
+## CI
+
+O workflow [`ci.yml`](.github/workflows/ci.yml) roda a cada push na `main` e em todo pull request:
+
+| Job | O que verifica |
+|---|---|
+| Lint & types | `make lint` (ruff) e `make typecheck` (mypy strict) |
+| Tests | `make cov` em Python 3.12 e 3.13, com Redis real e cobertura mínima de 95% |
+| Docker image | build da imagem (cache de camadas) + smoke test do `/health` |
+
+No CI, `REQUIRE_INTEGRATION=1` faz um teste `integration` sem o serviço **falhar** em vez de ser
+pulado. O Dependabot abre PRs semanais para actions, dependências Python e imagens base.
