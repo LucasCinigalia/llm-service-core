@@ -135,3 +135,17 @@ RATE_LIMIT__BACKEND=redis            # limite compartilhado entre réplicas
 RATE_LIMIT__REQUESTS=60              # por janela de RATE_LIMIT__WINDOW_SECONDS (60)
 RATE_LIMIT__CLIENT_ID_HEADER=X-API-Key   # sem isso, limita por IP
 ```
+
+## Docker
+
+Imagem de produção multi-stage (uv no estágio de build; no runtime só Python + virtualenv, sem
+dependências de dev nem código-fonte), rodando como usuário não-root e com `HEALTHCHECK` no `/health`.
+
+```bash
+make stack                   # build + API (http://localhost:8000) + Redis
+make down                    # derruba tudo
+make image                   # só o build: llm-service-core:local
+```
+
+Na stack, a API lê o `.env` (se existir) e usa o Redis do compose para cache e rate limiting.
+Variáveis exportadas no shell **não** chegam ao container: configure pelo `.env`.

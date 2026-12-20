@@ -1,0 +1,27 @@
+# Contexto de build mínimo: só o que o Dockerfile usa (pyproject, uv.lock, README, src/).
+# Menos arquivos = build mais rápido, cache mais estável e nenhum segredo vazando para a imagem.
+
+# Segredos
+.env
+.env.*
+
+# Ambiente local e caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Fora da imagem
+.git/
+.github/
+tests/
+docs/
+.vscode/
+.idea/
+.DS_Store

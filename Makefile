@@ -1,6 +1,6 @@
 # Atalhos para as tarefas do dia a dia. Rode `make help` para listar.
 .DEFAULT_GOAL := help
-.PHONY: help install dev up down lint format typecheck test cov check
+.PHONY: help install dev up stack image down lint format typecheck test cov check
 
 help: ## Lista os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -12,10 +12,16 @@ install: ## Instala dependências e os hooks do pre-commit
 dev: ## Sobe a API com auto-reload em http://localhost:8000 (docs em /docs)
 	uv run uvicorn app.main:create_app --factory --reload --no-access-log
 
-up: ## Sobe os serviços de apoio (Redis) com docker compose
-	docker compose up -d --wait
+up: ## Sobe só o Redis (para `make dev` e testes de integração)
+	docker compose up -d --wait redis
 
-down: ## Derruba os serviços de apoio
+stack: ## Build da imagem e sobe API + Redis em http://localhost:8000
+	docker compose up -d --build --wait
+
+image: ## Build da imagem de produção (llm-service-core:local)
+	docker build -t llm-service-core:local .
+
+down: ## Derruba os containers do docker compose
 	docker compose down
 
 lint: ## Verifica estilo e problemas no código (sem alterar)

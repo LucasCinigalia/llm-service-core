@@ -1,7 +1,36 @@
-# Serviços de apoio para desenvolvimento local. A API entra aqui no commit 20 (Dockerfile).
-#   make up    → sobe o Redis
-#   make down  → derruba
+# Stack local "parecida com produção": API (imagem do Dockerfile) + Redis.
+#   make up      → só o Redis (para `make dev` e os testes de integração)
+#   make stack   → build da imagem + API + Redis  (http://localhost:8000)
+#   make down    → derruba tudo
+#
+# Configuração da API: variáveis do `.env` (se existir) + os valores abaixo.
 services:
+  api:
+    build: .
+    image: llm-service-core:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Endereços dentro da rede do compose (o host é o nome do serviço, não "localhost").
+      # Fixos aqui de propósito: o `.env` aponta para localhost, que não vale no container.
+      CACHE__REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT__REDIS_URL: redis://redis:6379/0
+      # Padrões da stack; podem ser trocados no `.env` ou no shell.
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      CACHE__BACKEND: ${CACHE__BACKEND:-redis}
+      RATE_LIMIT__BACKEND: ${RATE_LIMIT__BACKEND:-redis}
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Endurecimento: sistema de arquivos só-leitura e sem ganho de privilégios (setuid).
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine
     ports:

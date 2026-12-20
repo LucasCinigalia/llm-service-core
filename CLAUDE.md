@@ -75,7 +75,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 - [x] 19. feat: rate limiting
   - [x] 19a. feat(infra): port `RateLimiter` + janela deslizante (função pura) + adapters memória/Redis + contrato
   - [x] 19b. feat(api): middleware de rate limiting (429, `Retry-After`, headers `RateLimit-*`)
-- [ ] 20. chore: Dockerfile multi-stage + docker-compose
+- [x] 20. chore: Dockerfile multi-stage + docker-compose
 - [ ] 21. ci: GitHub Actions (lint, types, testes)
 - [ ] 22. docs: README completo, diagrama, ADRs, "como adaptar"
 - [ ] 23. chore: transformar em template Copier
@@ -85,7 +85,9 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 ```bash
 make install    # uv sync + instala hooks do pre-commit
 make dev        # API com auto-reload em http://localhost:8000 (/docs)
-make up / down  # sobe/derruba o Redis (docker compose)
+make up         # sobe só o Redis (docker compose)
+make stack      # build da imagem + API + Redis (docker compose)
+make down       # derruba os containers
 make lint       # ruff check + ruff format --check
 make format     # corrige e formata
 make typecheck  # mypy strict
