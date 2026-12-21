@@ -118,12 +118,13 @@ Corpo das rotas de chat: `messages` (obrigatório; `role` `user`/`assistant`), e
   "stop_reason": "end_turn",
   "usage": { "input_tokens": 6, "output_tokens": 8, "total_tokens": 14,
              "cache_read_tokens": 0, "cache_write_tokens": 0 },
-  "cost": { "input_usd": "6E-7", "cache_write_usd": "0.000", "cache_read_usd": "0.00",
+  "cost": { "input_usd": "0.0000006", "cache_write_usd": "0", "cache_read_usd": "0",
             "output_usd": "0.000004", "total_usd": "0.0000046" }
 }
 ```
 
-Toda resposta traz `X-Request-ID` (o mesmo dos logs). Erros usam sempre o mesmo envelope:
+Valores de custo são texto decimal exato (nunca `float` nem notação científica). Toda resposta
+traz `X-Request-ID` (o mesmo dos logs). Erros usam sempre o mesmo envelope:
 
 ```json
 { "error": { "code": "validation_error", "message": "Request validation failed.",

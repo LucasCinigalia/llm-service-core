@@ -16,7 +16,15 @@ from dataclasses import dataclass
 from app.core.config import LLMSettings
 from app.core.errors import ToolLoopLimitError
 from app.core.logging import get_logger
-from app.domain.llm import ChatRequest, ChatResponse, Message, Role, StopReason, ToolCall
+from app.domain.llm import (
+    ChatRequest,
+    ChatResponse,
+    Message,
+    Role,
+    StopReason,
+    ToolCall,
+    format_usd,
+)
 from app.services.chat import ChatService
 from app.services.costs import SpendSummary
 from app.services.tools import ToolRegistry
@@ -86,6 +94,6 @@ class ToolCallingService:
                 "iterations": self._max_iterations,
                 "tools_called": [call.name for call in calls_made],
                 # Um loop que não terminou ainda assim custou — e pode ter custado caro.
-                "total_cost_usd": str(spend.cost.total_usd) if spend.cost else None,
+                "total_cost_usd": format_usd(spend.cost.total_usd) if spend.cost else None,
             },
         )

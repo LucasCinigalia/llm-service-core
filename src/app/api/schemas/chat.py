@@ -7,11 +7,22 @@ São separados dos modelos de domínio de propósito:
 """
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
-from app.domain.llm import ChatRequest, ChatResponse, Cost, Message, Role, StopReason
+from app.domain.llm import (
+    ChatRequest,
+    ChatResponse,
+    Cost,
+    Message,
+    Role,
+    StopReason,
+    format_usd,
+)
+
+# Decimal no Python, texto decimal fixo no JSON (nunca "6E-7"): exato e legível.
+UsdAmount = Annotated[Decimal, PlainSerializer(format_usd, return_type=str, when_used="json")]
 
 
 class MessageIn(BaseModel):
@@ -60,11 +71,11 @@ class UsageOut(BaseModel):
 class CostOut(BaseModel):
     """Custo estimado em USD. Valores como texto decimal exato (ex.: "0.000125")."""
 
-    input_usd: Decimal
-    cache_write_usd: Decimal
-    cache_read_usd: Decimal
-    output_usd: Decimal
-    total_usd: Decimal
+    input_usd: UsdAmount
+    cache_write_usd: UsdAmount
+    cache_read_usd: UsdAmount
+    output_usd: UsdAmount
+    total_usd: UsdAmount
 
 
 class ChatResponseBody(BaseModel):

@@ -219,6 +219,18 @@ class Usage(DomainModel):
 TOKENS_PER_PRICE_UNIT = Decimal(1_000_000)  # preços são publicados por milhão de tokens
 
 
+def format_usd(amount: Decimal) -> str:
+    """Valor em texto decimal fixo e canônico, para JSON e logs: ``"0.0000006"``, ``"0"``.
+
+    ``str(Decimal)`` usa notação científica em valores pequenos (``"6E-7"``) e mantém zeros do
+    expoente da conta (``"0.000"``) — correto, mas ruim para leitura, dashboards e comparação.
+    """
+    text = format(amount, "f")  # "f": nunca notação científica
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 class TokenPrices(DomainModel):
     """Preços em USD por milhão de tokens."""
 

@@ -24,7 +24,15 @@ from pydantic import BaseModel, ValidationError
 from app.core.config import LLMSettings
 from app.core.errors import StructuredOutputError
 from app.core.logging import get_logger
-from app.domain.llm import ChatRequest, ChatResponse, Message, OutputSchema, Role, StopReason
+from app.domain.llm import (
+    ChatRequest,
+    ChatResponse,
+    Message,
+    OutputSchema,
+    Role,
+    StopReason,
+    format_usd,
+)
 from app.services.chat import ChatService
 from app.services.costs import SpendSummary
 from app.services.validation import summarize_validation_error
@@ -95,7 +103,7 @@ class StructuredOutputService:
 
 def _spend_details(spend: SpendSummary) -> dict[str, object]:
     """O que já foi gasto, para constar no erro: falhas também custam."""
-    return {"total_cost_usd": str(spend.cost.total_usd) if spend.cost else None}
+    return {"total_cost_usd": format_usd(spend.cost.total_usd) if spend.cost else None}
 
 
 def _ensure_complete(

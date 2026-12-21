@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from app.domain.llm import ChatResponse, Cost, ModelPricing, Usage
+from app.domain.llm import ChatResponse, Cost, ModelPricing, Usage, format_usd
 
 
 class CostCalculator:
@@ -54,5 +54,5 @@ class SpendSummary:
             "calls": self.calls,
             "total_input_tokens": self.usage.input_tokens,
             "total_output_tokens": self.usage.output_tokens,
-            "total_cost_usd": str(self.cost.total_usd) if self.cost else None,
+            "total_cost_usd": format_usd(self.cost.total_usd) if self.cost else None,
         }

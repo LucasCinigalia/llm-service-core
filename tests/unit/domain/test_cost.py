@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from app.domain.llm import Cost, ModelPricing, TokenPrices, Usage
+from app.domain.llm import Cost, ModelPricing, TokenPrices, Usage, format_usd
 
 # Haiku 5.5 (página oficial de preços, 2026-12)
 HAIKU = ModelPricing(
@@ -99,3 +99,26 @@ def test_decimal_keeps_money_exact_where_float_drifts() -> None:
 
     assert total.total_usd == Decimal("0.1")  # exatamente 10 centavos
     assert sum(0.0000001 for _ in range(1_000_000)) != 0.1  # em float, não
+
+
+@pytest.mark.parametrize(
+    ("amount", "expected"),
+    [
+        (Decimal("6E-7"), "0.0000006"),  # str() daria "6E-7"
+        (Decimal("0.000"), "0"),  # str() daria "0.000"
+        (Decimal(0), "0"),
+        (Decimal("-0"), "0"),
+        (Decimal("0.0000046"), "0.0000046"),
+        (Decimal("1.50"), "1.5"),
+        (Decimal("1E+2"), "100"),  # str() daria "1E+2"
+        (Decimal("12"), "12"),  # inteiro sem ponto: zeros à direita são significativos
+    ],
+)
+def test_format_usd_is_fixed_point_and_canonical(amount: Decimal, expected: str) -> None:
+    assert format_usd(amount) == expected
+
+
+def test_format_usd_round_trips_exactly() -> None:
+    amount = HAIKU.cost_of(Usage(input_tokens=6, output_tokens=8)).total_usd
+
+    assert Decimal(format_usd(amount)) == amount

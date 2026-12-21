@@ -1,14 +1,16 @@
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.middleware import REQUEST_ID_HEADER
-from app.core.config import LLMSettings
+from app.core.config import LLMSettings, Settings
 from app.core.errors import ExternalServiceError
-from app.domain.llm import ChatRequest, Message, PromptRef, Role
+from app.domain.llm import ChatRequest, Message, ModelPricing, PromptRef, Role, TokenPrices
 from app.infra.llm.fake import FakeLLMProvider
+from app.main import create_app
 from app.services.chat import ChatService
 
 LogReader = Callable[[], list[dict[str, Any]]]  # tipo da fixture `logs` (conftest.py)
@@ -159,3 +161,35 @@ async def test_logs_the_prompt_version_of_each_call(
     [completed] = [r for r in logs() if r["event"] == "llm_request_completed"]
     assert completed["prompt"] == "greeting@v2"
     assert fake_llm.requests[0].system == "Você atende a Acme."
+
+
+def test_cost_is_serialized_as_fixed_point_decimal_text() -> None:
+    # Preços do Haiku para o modelo do fake: 1 token de entrada custa 1E-7 USD.
+    haiku = ModelPricing(
+        standard=TokenPrices(
+            input=Decimal("0.10"),
+            output=Decimal("0.50"),
+            cache_write=Decimal("0.125"),
+            cache_read=Decimal("0.01"),
+        )
+    )
+    settings = Settings(
+        _env_file=None, environment="test", llm=LLMSettings(model_prices={"fake-model": haiku})
+    )
+
+    with TestClient(create_app(settings)) as client:
+        cost = client.post("/v1/chat", json=body()).json()["cost"]
+
+    assert cost == {
+        "input_usd": "0.0000001",  # str(Decimal) daria "1E-7"
+        "cache_write_usd": "0",  # str(Decimal) daria "0.000"
+        "cache_read_usd": "0",
+        "output_usd": "0.000001",
+        "total_usd": "0.0000011",
+    }
+
+
+def test_openapi_documents_costs_as_strings(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["CostOut"]
+
+    assert schema["properties"]["total_usd"]["type"] == "string"

@@ -22,6 +22,7 @@ from app.domain.llm import (
     StreamCompleted,
     StreamEvent,
     TextDelta,
+    format_usd,
 )
 from app.domain.ports import LLMProvider
 from app.services.costs import CostCalculator
@@ -154,8 +155,8 @@ def _usage_fields(response: ChatResponse) -> dict[str, object]:
         "output_tokens": usage.output_tokens,
         "cache_read_tokens": usage.cache_read_tokens,
         "cache_write_tokens": usage.cache_write_tokens,
-        # str(): Decimal exato no log (float perderia precisão; JSON não tem Decimal).
-        "cost_usd": str(response.cost.total_usd) if response.cost else None,
+        # Texto decimal exato no log (float perderia precisão; JSON não tem Decimal).
+        "cost_usd": format_usd(response.cost.total_usd) if response.cost else None,
     }
 
 
