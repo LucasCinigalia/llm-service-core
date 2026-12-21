@@ -24,3 +24,6 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Snapshot do Redis local (redis-server iniciado na pasta do projeto)
+*.rdb

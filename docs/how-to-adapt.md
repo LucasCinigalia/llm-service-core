@@ -92,6 +92,7 @@ async def classify(
 
 ```python
 from app.api.routes import chat, chat_stream, health, tickets
+
 ...
 app.include_router(tickets.router)
 ```
