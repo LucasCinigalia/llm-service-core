@@ -77,7 +77,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
   - [x] 19b. feat(api): middleware de rate limiting (429, `Retry-After`, headers `RateLimit-*`)
 - [x] 20. chore: Dockerfile multi-stage + docker-compose
 - [x] 21. ci: GitHub Actions (lint, types, testes)
-- [ ] 22. docs: README completo, diagrama, ADRs, "como adaptar"
+- [x] 22. docs: README completo, diagrama, ADRs, "como adaptar"
 - [ ] 23. chore: transformar em template Copier
 
 ## Comandos
