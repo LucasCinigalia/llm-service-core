@@ -12,6 +12,19 @@ servir de ponto de partida.
 É o **Projeto 0** da série de boilerplates descrita no repositório central
 [`ai-engineering-roadmap`](https://github.com/LucasCinigalia/ai-engineering-roadmap).
 
+## Usar como template
+
+Gere um serviço novo (nome, descrição, provedor padrão, cache e rate limit são perguntados):
+
+```bash
+uvx copier copy gh:LucasCinigalia/llm-service-core meu-servico
+```
+
+O projeto gerado guarda as respostas em `.copier-answers.yml`; quando este template evoluir,
+`uvx copier update` dentro dele traz as mudanças com merge de três vias (as suas alterações são
+preservadas, conflitos aparecem como no git). Como funciona por dentro: [`copier.yml`](copier.yml)
+e [ADR 0015](docs/adr/0015-copier-template.md); `./scripts/check-template.sh` verifica o template (roda no CI).
+
 ## Recursos
 
 | | |
@@ -35,7 +48,7 @@ Hexagonal (*ports & adapters*): o núcleo define interfaces e a infraestrutura a
 ```mermaid
 flowchart LR
     http["api/<br/>HTTP, DTOs, middlewares"] --> svc["services/<br/>casos de uso"]
-    svc --> dom{{"domain/<br/>modelos + ports"}}
+    svc --> dom[["domain/<br/>modelos + ports"]]
     infra["infra/<br/>Anthropic · OpenAI · fake<br/>retry · fallback · cache · Redis"] -. implementa .-> dom
 ```
 

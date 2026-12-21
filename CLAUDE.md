@@ -78,7 +78,7 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 - [x] 20. chore: Dockerfile multi-stage + docker-compose
 - [x] 21. ci: GitHub Actions (lint, types, testes)
 - [x] 22. docs: README completo, diagrama, ADRs, "como adaptar"
-- [ ] 23. chore: transformar em template Copier
+- [x] 23. chore: transformar em template Copier
 
 ## Comandos
 
@@ -94,6 +94,7 @@ make typecheck  # mypy strict
 make test       # pytest
 make cov        # pytest com cobertura (mínimo de 95%)
 make check      # lint + typecheck + test (o mesmo que o CI)
+./scripts/check-template.sh  # gera projetos com o Copier e verifica o template (job do CI)
 ```
 
 Testes `integration` (Redis real em `REDIS_URL`, padrão `redis://localhost:6379/15`) são

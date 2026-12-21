@@ -22,6 +22,8 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "app"
+# Os `.jinja` são do template Copier (ver copier.yml), não do pacote.
+source-exclude = ["*.jinja"]
 
 [dependency-groups]
 dev = [

@@ -105,17 +105,35 @@ jobs:
           context: .
           push: false
           load: true
-          tags: llm-service-core:ci
+          tags: app:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       # Smoke test: a imagem sobe e o /health responde.
       - name: Smoke test
         run: |
-          docker run -d --name api -p 8000:8000 llm-service-core:ci
+          docker run -d --name api -p 8000:8000 app:ci
           for i in $(seq 1 20); do
             if curl -fsS http://localhost:8000/health; then exit 0; fi
             sleep 1
           done
           docker logs api
           exit 1
+
+  template:
+    name: Copier template
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2 # sem tag "v10" flutuante: versão exata
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      # Gera projetos a partir do template e verifica identidade + projeto funcionando sozinho.
+      - name: Check template
+        run: ./scripts/check-template.sh

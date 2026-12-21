@@ -1,3 +1,3 @@
-"""llm-service-core: foundation for LLM-powered services."""
+"""Pacote da aplicação (API, domínio, serviços e adapters)."""
 
 __version__ = "0.1.0"

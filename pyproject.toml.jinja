@@ -1,0 +1,5 @@
+{#- Inclui o arquivo real e troca só a identidade do projeto (ver copier.yml). -#}
+{% filter replace("llm-service-core", project_slug)
+  | replace("Production-ready foundation for LLM-powered services: provider abstraction, streaming, structured output, tool calling and resilience.", project_description | replace('"', '\\"')) -%}
+{% include "pyproject.toml" %}
+{%- endfilter -%}

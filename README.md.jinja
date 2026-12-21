@@ -1,0 +1,23 @@
+{#- O README gerado: cabeçalho próprio + o README real a partir de "## Recursos". -#}
+{%- set readme %}{% include "README.md" %}{% endset -%}
+# {{ project_name }}
+
+[![CI](https://github.com/{{ github_repository }}/actions/workflows/ci.yml/badge.svg)](https://github.com/{{ github_repository }}/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+{{ project_description }}
+
+Criado a partir do template [`llm-service-core`](https://github.com/LucasCinigalia/llm-service-core).
+Para receber as melhorias do template: `uvx copier update` (ver [Template](#template)).
+
+## Recursos
+{{- readme.split("\n## Recursos", 1)[1] | replace("llm-service-core", project_slug) }}
+## Template
+
+Este projeto foi gerado com [Copier](https://copier.readthedocs.io/). As respostas ficam em
+`.copier-answers.yml` (não edite à mão). Para trazer melhorias de uma versão nova do template:
+
+```bash
+uvx copier update      # faz o merge com as suas mudanças; conflitos aparecem como no git
+```

@@ -1,0 +1,4 @@
+{#- Inclui o arquivo real e troca só a identidade do projeto (ver copier.yml). -#}
+{% filter replace("llm-service-core", project_slug) -%}
+{% include "uv.lock" %}
+{%- endfilter -%}

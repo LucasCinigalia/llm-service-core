@@ -1,0 +1,99 @@
+# Template Copier: gera um serviço novo a partir deste repositório.
+#
+#   uvx copier copy gh:LucasCinigalia/llm-service-core meu-servico   (ver README)
+#   uvx copier update                                                          (no projeto gerado)
+#
+# Como funciona: este repositório é, ao mesmo tempo, um projeto executável e o template.
+# Arquivos copiados como estão, exceto os que têm um "irmão" `.jinja` (ex.: `pyproject.toml.jinja`):
+# o Copier usa o `.jinja` no lugar do original. Cada `.jinja` INCLUI o arquivo real e troca só a
+# identidade do projeto (nome, descrição, padrões) — a fonte da verdade continua sendo o arquivo
+# real, então template e projeto nunca divergem. `scripts/check-template.sh` verifica isso no CI.
+
+_min_copier_version: "9.4"
+_answers_file: .copier-answers.yml
+
+# Substitui a lista padrão do Copier (por isso repete .git, __pycache__ etc.).
+_exclude:
+  - copier.yml
+  - .git
+  - __pycache__
+  - "*.py[co]"
+  - .venv
+  - .mypy_cache
+  - .pytest_cache
+  - .ruff_cache
+  - .coverage
+  - htmlcov
+  - dist
+  - "*.rdb"
+  - .env
+  # Específicos do projeto de estudo / do template, não do serviço gerado:
+  - /CLAUDE.md
+  - /docs/ROADMAP.md
+  - /scripts/check-template.sh
+
+_message_after_copy: |
+  Projeto "{{ project_name }}" criado em {{ _copier_conf.dst_path }}.
+
+  Próximos passos:
+    cd {{ _copier_conf.dst_path }}
+    git init && git add -A && git commit -m "chore: generate project from llm-service-core"
+    make install
+    make check
+    cp .env.example .env   # e preencha as chaves
+    make dev
+
+  Para receber melhorias futuras do template: uvx copier update
+
+project_name:
+  type: str
+  help: Nome do projeto (aparece no README)
+  default: My LLM Service
+  validator: "{% if not project_name.strip() %}Informe um nome{% endif %}"
+
+project_slug:
+  type: str
+  help: Nome técnico (pacote, imagem Docker, logs) — minúsculas, números e hífens
+  default: "{{ project_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-') }}"
+  validator: >-
+    {% if not (project_slug | regex_search('^[a-z][a-z0-9]*(-[a-z0-9]+)*$')) %}
+    Use minúsculas, números e hífens, começando por letra (ex.: support-bot)
+    {% endif %}
+
+project_description:
+  type: str
+  help: Descrição em uma frase
+  default: Serviço de LLM criado a partir do llm-service-core.
+
+author_name:
+  type: str
+  help: Autor (para a licença MIT)
+  default: Your Name
+
+github_repository:
+  type: str
+  help: Repositório no GitHub, no formato dono/nome (para o badge do CI)
+  default: "your-org/{{ project_slug }}"
+  validator: >-
+    {% if not (github_repository | regex_search('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')) %}
+    Use o formato dono/nome
+    {% endif %}
+
+llm_provider:
+  type: str
+  help: Provedor de LLM padrão no .env.example
+  choices:
+    fake (sem chave; para começar e testar): fake
+    Anthropic (Claude): anthropic
+    OpenAI ou API compatível: openai
+  default: fake
+
+enable_cache:
+  type: bool
+  help: Ligar o cache de respostas com Redis no .env.example?
+  default: false
+
+enable_rate_limit:
+  type: bool
+  help: Ligar o rate limiting com Redis no .env.example?
+  default: false

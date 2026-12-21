@@ -1,6 +1,6 @@
 # Arquitetura
 
-O `llm-service-core` segue a **arquitetura hexagonal** (*ports & adapters*): o núcleo (domínio +
+Este serviço segue a **arquitetura hexagonal** (*ports & adapters*): o núcleo (domínio +
 casos de uso) define as interfaces de que precisa (**ports**) e a infraestrutura as implementa
 (**adapters**). HTTP, SDKs de LLM e Redis ficam na borda; trocá-los não toca no núcleo.
 

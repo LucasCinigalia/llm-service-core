@@ -35,3 +35,4 @@ Decisões que valem para **vários** projetos da série ficam também no `DECISI
 | [0012](0012-response-cache.md) | Cache de respostas: sem tools e *fail open* | Aceito |
 | [0013](0013-rate-limiting.md) | Rate limiting por janela deslizante, *fail open* | Aceito |
 | [0014](0014-container-and-ci.md) | Imagem Docker multi-stage e CI com os portões do `make check` | Aceito |
+| [0015](0015-copier-template.md) | Template Copier sobre o próprio projeto executável | Aceito |

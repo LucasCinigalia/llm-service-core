@@ -1,0 +1,4 @@
+{#- Inclui a licença real e troca o titular e o ano. -#}
+{% filter replace("2026 Lucas Cinigalia", ("%Y" | strftime) ~ " " ~ author_name) -%}
+{% include "LICENSE" %}
+{%- endfilter -%}
