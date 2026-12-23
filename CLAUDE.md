@@ -79,6 +79,8 @@ Regra: `domain/` não importa nada de `infra/`, `api/` nem de bibliotecas de ter
 - [x] 21. ci: GitHub Actions (lint, types, testes)
 - [x] 22. docs: README completo, diagrama, ADRs, "como adaptar"
 - [x] 23. chore: transformar em template Copier
+  - [x] extra: job do template em workflow próprio (`template.yml`), fora dos projetos gerados;
+    a versão do uv também aparece nele (quarto lugar, só neste repositório)
 
 ## Comandos
 

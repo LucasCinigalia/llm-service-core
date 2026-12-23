@@ -1,0 +1,38 @@
+# Verificação do template Copier: só faz sentido NESTE repositório, não nos projetos gerados.
+# Por isso é um workflow separado do ci.yml, que o copier.yml exclui da cópia.
+name: Template
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  template:
+    name: Copier template
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2 # sem tag "v10" flutuante: versão exata
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      # Gera projetos a partir do template e verifica identidade + projeto funcionando sozinho.
+      - name: Check template
+        run: ./scripts/check-template.sh

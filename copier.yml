@@ -31,6 +31,7 @@ _exclude:
   - /CLAUDE.md
   - /docs/ROADMAP.md
   - /scripts/check-template.sh
+  - /.github/workflows/template.yml
 
 _message_after_copy: |
   Projeto "{{ project_name }}" criado em {{ _copier_conf.dst_path }}.

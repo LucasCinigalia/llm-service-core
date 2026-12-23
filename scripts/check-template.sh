@@ -45,6 +45,9 @@ cd "$WORK/acme"
 
 [[ -z "$(find . -name '*.jinja' -o -name copier.yml -o -name CLAUDE.md -o -name check-template.sh)" ]] \
   || fail "arquivos do template vazaram para o projeto gerado"
+# O CI gerado não pode chamar o que só existe no template (falharia em todo projeto novo).
+broken="$(grep -rlE "check-template|copier" .github || true)"
+[[ -z "$broken" ]] || fail "workflow gerado depende de arquivos do template: $broken"
 leftovers="$(grep -rl "llm-service-core" . --exclude=README.md --exclude=.copier-answers.yml || true)"
 [[ -z "$leftovers" ]] || fail "nome do template sobrou em: $leftovers"
 grep -qx 'name = "acme-support-bot"' pyproject.toml || fail "nome em pyproject.toml"

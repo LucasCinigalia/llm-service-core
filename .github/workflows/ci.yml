@@ -119,21 +119,3 @@ jobs:
           done
           docker logs api
           exit 1
-
-  template:
-    name: Copier template
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@v10.4.2 # sem tag "v10" flutuante: versão exata
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-
-      # Gera projetos a partir do template e verifica identidade + projeto funcionando sozinho.
-      - name: Check template
-        run: ./scripts/check-template.sh
