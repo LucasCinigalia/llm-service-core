@@ -10,7 +10,7 @@
 ARG PYTHON_VERSION=3.13
 
 # Binário do uv numa versão fixa (a mesma do `uv_build` no pyproject) — builds reproduzíveis.
-FROM ghcr.io/astral-sh/uv:0.11.32 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # ---------------------------------------------------------------------------
 # Estágio 1: builder
